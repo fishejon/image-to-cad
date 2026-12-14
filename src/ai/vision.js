@@ -49,7 +49,7 @@ V.INVENTORY_DOC = `{
     "rakeBreak": "seat|mid|floor|crest|none|unknown",
     "notes": "optional: continuity + stance (e.g. front legs slant forward; rear posts rake aft above seat; break at seat)"
   },
-  "parts": [{"role":"leg|top|side|drawer|door|shelf|rail|panel|stretcher|arm|seat|back|frame|cushion|other","count":N,"shape":"square|rect|turned|panel|tapered|slab|continuous|curved","section":"round|square|rect|tapered|oval|unknown","continuity":"separate|continuous|unknown","lean":"vertical|aft|forward|outboard|inboard|unknown","curved":false,"upholstered":false,"provenance":"measured|assumed|unknown","notes":"optional"}],
+  "parts": [{"role":"leg|top|side|drawer|door|shelf|rail|panel|stretcher|arm|seat|back|frame|cushion|other","count":N,"shape":"square|rect|turned|panel|tapered|slab|continuous|curved","section":"round|square|rect|tapered|oval|unknown","continuity":"separate|continuous|unknown","lean":"vertical|aft|forward|outboard|inboard|unknown","curved":false,"upholstered":false,"provenance":"measured|assumed|unknown","bbox_primary_1000":[x0,y0,x1,y1],"notes":"optional"}],
   "materialsGuess": ["oak"],
   "joineryGuess": ["mortise and tenon legs into top"],
   "overallGuessMm": {"w":0,"d":0,"h":0},
@@ -143,7 +143,7 @@ V.buildInventoryPrompt = function (o) {
   const parts = [
     drawing
       ? 'You are a careful inventory agent reading a TECHNICAL DRAWING or dimensioned sketch for furniture/product CAD. Prefer printed/handwritten dimensions and callouts over photographic guessing. Return ONE JSON object (no commentary, no markdown fences) with this shape:'
-      : 'You are a careful visual inventory agent for furniture/product CAD. Study the attached picture and return ONE JSON object (no commentary, no markdown fences) with this shape:',
+      : 'You are a careful visual inventory agent for furniture/product CAD. Study all attached reference images together and return ONE JSON object (no commentary, no markdown fences) with this shape:',
     V.INVENTORY_DOC,
     drawing
       ? 'Rules: (1) Prefer dimensions readable on the drawing; put them in overallGuessMm (millimetres). (2) aspect ratios should match the drawing proportions; normalize so the smallest of w/d/h is about 1. (3) counts are integers for labeled or clearly drawn features. (4) If USER METRICS are provided, copy them into overallGuessMm and treat them as ground truth. (5) parts[].role should cover every distinct piece type needed in a CAD model. (6) structure.memberContinuity: continuous = primary members are one piece (e.g. side frame that is leg+arm+post); separate = discrete sticks joined; mixed = both. (7) structure.dominantSection and parts[].section must match visible cross-sections. (8) STANCE PROFILE: set legStance; frontLean (front legs); rearLean (rear legs below/at seat); backRake (crest/posts above seat); rakeBreak = where the lean direction changes (seat|mid|floor|crest|none). Set parts[].lean when a member leans. (9) Mark curved/upholstered parts and curvedFeatures; set provenance measured vs assumed.'
@@ -154,6 +154,7 @@ V.buildInventoryPrompt = function (o) {
   }
   if (o.pastExampleText) parts.push(o.pastExampleText);
   if (o.hints) parts.push('USER HINTS (they override guesses from the picture): ' + o.hints);
+  if (!drawing) parts.push('For each visible part type, include bbox_primary_1000:[x0,y0,x1,y1] when you can locate it in image 1. Coordinates are normalized 0–1000 from the top-left; bound the clearest representative instance or group. Omit the box when localization is uncertain. These boxes are visual pointers, not measured geometry.');
   return parts.join('\n\n');
 };
 
@@ -881,6 +882,47 @@ V.providers = {
     const blobs = o.images.map(i => { const bin = atob(i.base64), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return new Blob([u], { type: i.mediaType }); });
     const res = await sample(o.text, { images: blobs, modelTier: 'complex', signal: o.signal, cache: false }); return res.text; },
   mock: async o => { const p = o.mock; p.calls = p.calls || []; p.calls.push({ text: o.text, images: o.images.length, task: o.task }); const r = p.responses[Math.min(p.calls.length - 1, p.responses.length - 1)]; return typeof r === 'function' ? r(o) : r; },
+};
+
+/** Inspect reference images without building geometry so the user can correct the inventory first. */
+V.inspect = async function (o) {
+  o = o || {};
+  const provider = o.provider || {};
+  const call = V.providers[provider.kind];
+  if (!call) throw new Error('unknown provider ' + provider.kind);
+  const images = (o.images || []).filter(Boolean).map(image => typeof image === 'string' ? V.dataUrlToImage(image) : image);
+  if (!images.length) throw new Error('add at least one reference image');
+  const metrics = o.metrics || V.parseDims(o.hints, o.dimFields);
+  const viewNotes = (o.views || []).map((role, i) => `Image ${i + 1}: ${role}`).join('; ');
+  const targetNote = V.formatMetrics(metrics);
+  const text = V.buildInventoryPrompt({
+    hints: [o.hints, viewNotes, targetNote ? 'TARGET BUILD SIZE (desired dimensions for the new design, not a measurement of the reference object): ' + targetNote : ''].filter(Boolean).join('\n'),
+    inputMode: 'photo'
+  }) + '\n\nReturn visible part types and counts. Do not infer absolute measurements from the image. Treat target dimensions as the size requested for the new build, not a measurement of the pictured object. Clearly flag hidden construction as assumed or unknown.';
+  const raw = await call(Object.assign({}, provider, {
+    signal: o.signal,
+    runId: o.runId,
+    quality: o.quality,
+    domain: o.domain || 'furniture',
+    text,
+    images,
+    task: 'inventory',
+    max_tokens: V.tokenBudget('inventory')
+  }));
+  const inventory = V.extractJSON(raw);
+  inventory.parts = Array.isArray(inventory.parts) ? inventory.parts.slice(0, 16) : [];
+  if (!inventory.parts.length && inventory.counts && typeof inventory.counts === 'object') {
+    inventory.parts = Object.entries(inventory.counts).filter(([, count]) => Number(count) > 0)
+      .map(([role, count]) => ({ role, count: Number(count), shape: 'unknown', provenance: 'image-visible' }));
+  }
+  inventory.overallGuessMm = { w: 0, d: 0, h: 0 };
+  if (metrics.wMm || metrics.dMm || metrics.hMm) {
+    if (metrics.wMm) inventory.overallGuessMm.w = Math.round(metrics.wMm);
+    if (metrics.dMm) inventory.overallGuessMm.d = Math.round(metrics.dMm);
+    if (metrics.hMm) inventory.overallGuessMm.h = Math.round(metrics.hMm);
+    if (metrics.wMm && metrics.dMm && metrics.hMm) inventory.aspect = V.normalizeAspect(metrics.wMm, metrics.dMm, metrics.hMm);
+  }
+  return inventory;
 };
 
 V.summarizeInventory = function (inv) {

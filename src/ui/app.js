@@ -124,6 +124,9 @@ function newDesign() {
     CAD.shop.state.knownSize = null;
     CAD.shop.state.noSize = false;
     CAD.shop.state.materialsBrief = '';
+    CAD.shop.state.referenceNotes = '';
+    CAD.shop.state.inspectionStatus = '';
+    CAD.shop.state.reviewInventory = null;
     CAD.shop.state.assumptions = [];
     CAD.shop.state.previews = [];
     CAD.shop.state.round = 0;
@@ -546,7 +549,7 @@ function renderInspect() {
   if (!S.sel.size) {
     if (!M.insts.length) {
       el.innerHTML = `<h3>${esc(M.meta.name)}</h3>
-        <div class="card"><b>First run</b> ${esc(M.meta.description || 'Take a picture, get something you can build.')} One known size (overall height, width, or depth) makes the cut list trustworthy.</div>
+        <div class="card"><b>First run</b> ${esc(M.meta.description || 'Start with an inspiration image and make it buildable.')} Choose the size you want to build so the cut list matches your project.</div>
         <div class="grid2" style="margin-top:8px">
           <button type="button" class="btn pri" id="inspCreate">Upload image…</button>
           <button type="button" class="btn" id="inspDrawing">Drawing + dims…</button>
@@ -1137,8 +1140,10 @@ function qualityFromUI() {
 function bindShopIntake() {
   const drop = $('#shopDrop'); if (!drop) return;
   const addFiles = async (files) => {
-    for (const f of [...files || []]) {
-      if (!f || !/^image\//.test(f.type)) continue;
+    const incoming = [...files || []].filter(f => f && /^image\//.test(f.type));
+    const room = Math.max(0, 4 - CAD.shop.state.photos.length);
+    if (incoming.length > room) toast('You can add up to four reference images');
+    for (const f of incoming.slice(0, room)) {
       const u = await downscale(f, 1568);
       CAD.shop.state.photos.push({ url: u, role: CAD.shop.state.photos.length ? 'detail' : 'front' });
       if (!S.ai.img) { S.ai.img = u; syncRefPane(); }
@@ -1150,29 +1155,45 @@ function bindShopIntake() {
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
   drop.ondragleave = () => drop.classList.remove('on');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };
-  $$('#p-ai [data-rm]').forEach(b => b.onclick = () => { CAD.shop.state.photos.splice(+b.dataset.rm, 1); if (CAD.shop.state.photos[0]) S.ai.img = CAD.shop.state.photos[0].url; renderAI(); });
+  $$('#p-ai [data-rm]').forEach(b => b.onclick = () => { CAD.shop.state.photos.splice(+b.dataset.rm, 1); S.ai.img = CAD.shop.state.photos[0] ? CAD.shop.state.photos[0].url : null; renderAI(); });
+  $$('#p-ai [data-role]').forEach(el => el.onchange = () => { const p = CAD.shop.state.photos[+el.dataset.role]; if (p) p.role = el.value; });
   $$('#p-ai input[name=shopMode]').forEach(r => r.onchange = () => { CAD.shop.state.mode = r.value; renderAI(); });
   if ($('#shopDomain')) $('#shopDomain').onchange = () => { CAD.shop.state.domain = $('#shopDomain').value; };
   const go = $('#shopContinue');
   const syncGo = () => {
+    const hasSizeInput = ['shopWidth', 'shopDepth', 'shopHeight'].some(id => (($('#' + id) && $('#' + id).value) || '').trim());
+    if (hasSizeInput && $('#shopNoSize')) $('#shopNoSize').checked = false;
     CAD.shop.state.noSize = !!($('#shopNoSize') && $('#shopNoSize').checked);
     CAD.shop.state.materialsBrief = ($('#shopMats') && $('#shopMats').value) || '';
+    CAD.shop.state.referenceNotes = ($('#shopReferenceNotes') && $('#shopReferenceNotes').value) || '';
     if ($('#shopDomain')) CAD.shop.state.domain = $('#shopDomain').value;
     const hasPhoto = CAD.shop.state.photos.length || S.ai.img;
     if (go) go.disabled = !hasPhoto;
   };
-  ['shopNoSize', 'shopMats', 'shopSize', 'shopDim', 'shopDomain'].forEach(id => { const el = $('#' + id); if (el) el.oninput = syncGo; el && (el.onchange = syncGo); });
+  ['shopNoSize', 'shopMats', 'shopReferenceNotes', 'shopWidth', 'shopDepth', 'shopHeight', 'shopDomain'].forEach(id => { const el = $('#' + id); if (el) el.oninput = syncGo; el && (el.onchange = syncGo); });
   syncGo();
-  if (go) go.onclick = () => {
-    const raw = ($('#shopSize') && $('#shopSize').value || '').trim();
+  if (go) go.onclick = async () => {
     CAD.shop.state.noSize = !!($('#shopNoSize') && $('#shopNoSize').checked);
-    if (!CAD.shop.state.noSize && raw) {
-      const dim = ($('#shopDim') && $('#shopDim').value) || 'h';
+    const sizeFields = [
+      ['wMm', 'wLabel', 'shopWidth', 'width'],
+      ['dMm', 'dLabel', 'shopDepth', 'depth'],
+      ['hMm', 'hLabel', 'shopHeight', 'height']
+    ];
+    const targetSize = {};
+    sizeFields.forEach(([mmKey, labelKey, id]) => {
+      const raw = ($('#' + id) && $('#' + id).value || '').trim();
+      if (!raw) return;
       const mm = parseShopLength(raw);
-      if (!(mm > 0)) return toast('Could not parse that size — try e.g. 32 in or 813 mm');
-      CAD.shop.state.knownSize = { dim, valueMm: mm, label: raw };
-    } else if (!CAD.shop.state.noSize && !raw) return toast('Enter one known size, or check “I don’t know a size”');
+      if (!(mm > 0)) targetSize[labelKey] = '__invalid__';
+      else { targetSize[mmKey] = mm; targetSize[labelKey] = raw; }
+    });
+    const invalid = sizeFields.find(([, labelKey]) => targetSize[labelKey] === '__invalid__');
+    if (invalid) return toast('Could not parse the target ' + invalid[3] + ' — try e.g. 32 in or 813 mm');
+    const hasTargetSize = sizeFields.some(([mmKey]) => targetSize[mmKey] > 0);
+    if (!CAD.shop.state.noSize && !hasTargetSize) return toast('Enter at least one target build dimension, or choose “I haven’t chosen a size yet”');
+    CAD.shop.state.knownSize = hasTargetSize ? targetSize : null;
     CAD.shop.state.materialsBrief = ($('#shopMats') && $('#shopMats').value) || '';
+    CAD.shop.state.referenceNotes = ($('#shopReferenceNotes') && $('#shopReferenceNotes').value) || '';
     if (CAD.shop.state.mode === 'classic') {
       S.shopScreen = null;
       /* fall through to classic create with photo already set */
@@ -1180,12 +1201,70 @@ function bindShopIntake() {
       renderAI();
       return;
     }
+    const refImages = CAD.shop.state.photos.length
+      ? CAD.shop.state.photos.slice(0, 4)
+      : (S.ai.img ? [{ url: S.ai.img, role: 'front' }] : []);
+    const providerKind = ($('#aiProv') && $('#aiProv').value) || (location.protocol !== 'file:' ? 'proxy' : 'anthropic');
+    const apiKey = ($('#aiKey') && $('#aiKey').value.trim()) || (() => { try { return localStorage.getItem('image-to-cad.key') || ''; } catch (e) { return ''; } })();
+    const metrics = {};
+    if (targetSize.wMm) metrics.wMm = targetSize.wMm;
+    if (targetSize.dMm) metrics.dMm = targetSize.dMm;
+    if (targetSize.hMm) metrics.hMm = targetSize.hMm;
+    const inspectionHints = [CAD.shop.state.referenceNotes, CAD.shop.state.materialsBrief].filter(Boolean).join('\n');
+    const selectedModel = ($('#aiModel') && $('#aiModel').value) || AI_MODELS[0].id;
+    const runId = CAD.store.newRunId ? CAD.store.newRunId() : ('inspect-' + Date.now().toString(36));
+    CAD.shop.state.inspectionStatus = 'analyzing';
+    CAD.shop.state.reviewInventory = null;
+    S.ai.inventory = null;
     S.shopScreen = 'readback';
+    renderAI();
+    try {
+      const inventory = await CAD.vision.inspect({
+        images: refImages.map(p => p.url),
+        views: refImages.map(p => p.role || 'detail'),
+        hints: inspectionHints,
+        metrics,
+        provider: { kind: providerKind, apiKey, model: selectedModel },
+        runId,
+        quality: (CAD.store.qualityPreset(S.aiQuality || 'balanced') || {}).id
+      });
+      const allowedRoles = ['leg', 'top', 'side', 'drawer', 'door', 'shelf', 'rail', 'panel', 'stretcher', 'arm', 'seat', 'back', 'frame', 'cushion', 'other'];
+      (inventory.parts || []).forEach(p => {
+        p.name = p.name || p.role || 'Part';
+        if (!allowedRoles.includes(p.role)) p.role = 'other';
+        if (p.count == null) p.count = 1;
+      });
+      CAD.shop.state.reviewInventory = JSON.parse(JSON.stringify(inventory));
+      CAD.shop.state.inspectionStatus = 'ready';
+      S.ai.inventory = inventory;
+    } catch (e) {
+      CAD.shop.state.inspectionStatus = 'failed';
+      CAD.shop.state.inspectionError = e.message;
+      toast('Image read failed; you can still add parts manually. ' + e.message);
+    }
     renderAI();
   };
 }
 function bindShopReadback() {
   $('#shopBackIntake') && ($('#shopBackIntake').onclick = () => { S.shopScreen = 'intake'; renderAI(); });
+  $$('#p-ai [data-as]').forEach(el => el.oninput = () => { CAD.shop.state.assumptions[+el.dataset.as] = el.value; });
+  const parts = (CAD.shop.state.reviewInventory && CAD.shop.state.reviewInventory.parts) || [];
+  const updatePart = (el, key, convert) => {
+    const p = parts[+el.dataset[key]];
+    if (p) p[key === 'invCount' ? 'count' : key === 'invRole' ? 'role' : 'name'] = convert ? convert(el.value) : el.value;
+  };
+  $$('#p-ai [data-inv-role]').forEach(el => el.onchange = () => updatePart(el, 'invRole'));
+  $$('#p-ai [data-inv-name]').forEach(el => el.oninput = () => updatePart(el, 'invName'));
+  $$('#p-ai [data-inv-count]').forEach(el => el.oninput = () => updatePart(el, 'invCount', v => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))));
+  const focusInventoryRow = index => {
+    $$('#p-ai [data-inv-row]').forEach(row => row.classList.toggle('selected', +row.dataset.invRow === index));
+    const row = $('#shopInvRow-' + index);
+    if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  $$('#p-ai [data-shop-box]').forEach(el => el.onclick = () => focusInventoryRow(+el.dataset.shopBox));
+  $$('#p-ai [data-inv-row]').forEach(el => el.onclick = e => { if (!e.target.closest('input,select,button')) focusInventoryRow(+el.dataset.invRow); });
+  $$('#p-ai [data-inv-remove]').forEach(el => el.onclick = () => { parts.splice(+el.dataset.invRemove, 1); renderAI(); });
+  $('#shopAddPart') && ($('#shopAddPart').onclick = () => { CAD.shop.state.reviewInventory = CAD.shop.state.reviewInventory || { object: 'Furniture design', parts: [] }; CAD.shop.state.reviewInventory.parts = CAD.shop.state.reviewInventory.parts || []; CAD.shop.state.reviewInventory.parts.push({ role: 'other', name: 'New part', count: 1, shape: 'unknown', provenance: 'user' }); renderAI(); });
   $('#shopStartBuild') && ($('#shopStartBuild').onclick = () => startShopBuild());
 }
 function stopShopPoll() {
@@ -1352,6 +1431,12 @@ function bindShopProgress() {
 }
 function bindShopReview() {
   $('#shopAccept') && ($('#shopAccept').onclick = () => {
+    if (!CAD.shop.state.knownSize || CAD.shop.state.noSize) {
+      S.shopScreen = 'intake';
+      renderAI();
+      toast('Choose at least one target build dimension before using the cut and buying lists');
+      return;
+    }
     S.shopScreen = null;
     closeAI();
     setTab('lists');
@@ -1387,7 +1472,7 @@ function renderAI() {
   const shopOn = !!(createOn && CAD.shop && CAD.shop.state.mode === 'shop' && S.shopScreen);
   const connBlock = `
   <details style="margin-top:14px" id="aiAdvancedConn"><summary style="cursor:pointer;color:var(--dim);font-size:11px;letter-spacing:.06em;text-transform:uppercase">Advanced · Classic connection &amp; model</summary>
-  <div class="card" style="margin-top:8px"><b>Classic Create</b> = browser SPEC loop (Vercel <code>/api/messages</code>). <b>Shop-grade</b> = worker jobs only (photo + known size → tools). Shop does not silently fall back to Classic. Set <code>WORKER_JOBS_URL</code> on the server; local Worker URL optional.</div>
+  <div class="card" style="margin-top:8px"><b>Classic Create</b> = browser SPEC loop (Vercel <code>/api/messages</code>). <b>Shop-grade</b> = worker jobs only (reference image + target build size → tools). Shop does not silently fall back to Classic. Set <code>WORKER_JOBS_URL</code> on the server; local Worker URL optional.</div>
   <div class="row"><label>Worker URL</label><input id="shopWorker" type="text" placeholder="(empty = Vercel /api/jobs)" value="${esc(CAD.shop ? CAD.shop.workerBase() : '')}" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px"></div>
   <div class="row"><label>Provider</label><select id="aiProv" class="btn" style="flex:1"><option value="proxy"${hosted && !inClaude ? ' selected' : ''}>Classic (server proxy)</option><option value="anthropic"${!hosted && !inClaude ? ' selected' : ''}>Classic · browser API key</option>${inClaude ? '<option value="artifact" selected>Claude (this page, your account)</option>' : ''}</select></div>
   <div class="row" id="aiKeyRow"><label>API key</label><input id="aiKey" type="password" placeholder="sk-ant-… (browser only)" value="${esc(remembered)}" style="flex:1;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px"></div>
@@ -1443,7 +1528,11 @@ function renderAI() {
         matchLabel: (ps && ps.rating) || (S.lastRun && S.lastRun.shop ? 'Good' : 'Close'),
         knownSize: !!(CAD.shop.state.knownSize && !CAD.shop.state.noSize),
         partCount: S.M && S.M.defs ? S.M.defs.size : ((CAD.shop.state.parts && CAD.shop.state.parts.parts) || []).length || '—',
-        sizeNote: CAD.shop.state.knownSize ? ('Known ' + CAD.shop.state.knownSize.label) : ''
+        sizeNote: (() => {
+          const s = CAD.shop.state.knownSize || {};
+          const d = [['wLabel', 'W'], ['dLabel', 'D'], ['hLabel', 'H']].filter(([k]) => s[k]).map(([k, n]) => n + ' ' + s[k]);
+          return d.length ? 'Target build size: ' + d.join(' × ') : '';
+        })()
       });
     } else shopBody = CAD.shop.intakeHtml();
   }
@@ -1559,11 +1648,13 @@ async function runAI(task) {
   if (task === 'design' && CAD.shop && CAD.shop.state.mode === 'shop') {
     const bits = [];
     if (CAD.shop.state.materialsBrief) bits.push(CAD.shop.state.materialsBrief);
+    if (CAD.shop.state.referenceNotes) bits.push('User-provided reference/listing details and design changes (not independently verified): ' + CAD.shop.state.referenceNotes);
     if (CAD.shop.state.knownSize && !CAD.shop.state.noSize) {
       const ks = CAD.shop.state.knownSize;
-      const dimName = ks.dim === 'w' ? 'width' : ks.dim === 'd' ? 'depth' : 'height';
-      bits.push('Known overall ' + dimName + ': ' + ks.label);
-    } else if (CAD.shop.state.noSize) bits.push('No known size — estimate from proportions');
+      [['wLabel', 'target width'], ['dLabel', 'target depth'], ['hLabel', 'target height']].forEach(([key, label]) => {
+        if (ks[key]) bits.push(label + ': ' + ks[key]);
+      });
+    } else if (CAD.shop.state.noSize) bits.push('No target build size chosen — preserve image proportions and keep dimensions provisional');
     (CAD.shop.state.assumptions || []).forEach(a => bits.push(a));
     if (bits.length) hints = (hints ? hints + '. ' : '') + bits.join('. ');
   }
@@ -1575,10 +1666,9 @@ async function runAI(task) {
   let dimFields = task === 'design' ? { w: ($('#aiW') || {}).value, d: ($('#aiD') || {}).value, h: ($('#aiH') || {}).value } : {};
   if (task === 'design' && CAD.shop && CAD.shop.state.knownSize && !CAD.shop.state.noSize) {
     const ks = CAD.shop.state.knownSize;
-    const inches = (ks.valueMm / 25.4).toFixed(3);
-    if (ks.dim === 'w') dimFields.w = dimFields.w || inches;
-    else if (ks.dim === 'd') dimFields.d = dimFields.d || inches;
-    else dimFields.h = dimFields.h || inches;
+    if (ks.wMm) dimFields.w = dimFields.w || (ks.wMm / 25.4).toFixed(3);
+    if (ks.dMm) dimFields.d = dimFields.d || (ks.dMm / 25.4).toFixed(3);
+    if (ks.hMm) dimFields.h = dimFields.h || (ks.hMm / 25.4).toFixed(3);
   }
   const metrics = CAD.vision.parseDims(hints, dimFields);
   const focusJoint = task === 'revise' ? focusJointPayload() : null;

@@ -1,7 +1,6 @@
 # Photo to Model: Recovery and Next-Phase Plan
 
-> **Status: HISTORICAL (R0–R7).** Active direction: [`product-plan-2026-11-08.md`](product-plan-2026-11-08.md) (Phase 0 measure + IR pipeline).  
-> R-phase trackers remain as audit trail; do not expand shop UI / chair bespoke on this path.
+> **Status: HISTORICAL (R0–R7).** Current product direction: [`reference-to-build.md`](reference-to-build.md) for internet inspiration images. Keep reusable worker, geometry, and list work; do not make physical-object measurement the primary intake flow.
 
 **Author:** Jonny Fisher · **Date:** 2026-11-08
 

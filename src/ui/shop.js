@@ -4,7 +4,7 @@
   const Shop = CAD.shop = CAD.shop || {};
 
   Shop.STEPS = [
-    { id: 'read', label: 'Reading your photo' },
+    { id: 'read', label: 'Reading the reference image' },
     { id: 'build', label: 'Building the model' },
     { id: 'check', label: 'Checking against the photo' },
     { id: 'adjust', label: 'Adjusting' },
@@ -31,6 +31,9 @@
     knownSize: null, /* { dim:'h'|'w'|'d', valueMm, label } */
     noSize: false,
     materialsBrief: '',
+    referenceNotes: '',
+    inspectionStatus: '',
+    reviewInventory: null,
     photos: [], /* { url, role } */
     compare: 'side', /* side | overlay | silhouette */
     overlayT: 0.5,
@@ -181,21 +184,25 @@
 
   Shop.intakeHtml = function () {
     const st = Shop.state;
-    const photos = st.photos.map((p, i) => `<div class="shopPhotoChip"><img src="${p.url}" alt=""><span>${esc(p.role || 'photo')}</span><button type="button" data-rm="${i}" class="btn sm">×</button></div>`).join('');
+    const photos = st.photos.map((p, i) => `<div class="shopPhotoChip"><img src="${p.url}" alt=""><select aria-label="Reference view ${i + 1} type" data-role="${i}" class="btn sm">${['front', 'side', 'rear', 'detail'].map(role => `<option value="${role}"${(p.role || 'front') === role ? ' selected' : ''}>${role}</option>`).join('')}</select><button type="button" data-rm="${i}" class="btn sm">×</button></div>`).join('');
+    const size = st.knownSize || {};
     return `<div class="shopIntake">
       <h3>New design · Shop-grade</h3>
-      <p class="card" style="font-size:12px;color:var(--dim)">Take a picture, get something you can build. One known size makes the lists reliable.</p>
+      <p class="card" style="font-size:12px;color:var(--dim)">Start from an inspiration image, then choose the size you want to build. The pictured piece does not need to be available to measure.</p>
       <div id="shopDrop" class="shopDrop"><div><b>Drop, paste, or click</b> for a photo</div>
-        <div style="font-size:12px;color:var(--dim);margin-top:4px">Straight-on, full piece in frame, little clutter</div>
+        <div style="font-size:12px;color:var(--dim);margin-top:4px">Add up to four reference views; label each view below</div>
         <input type="file" id="shopFile" accept="image/*" multiple hidden></div>
       <div class="shopPhotoRow">${photos || ''}</div>
       <div id="shopPhotoWarn" class="card warn" style="display:none;margin-top:8px"></div>
-      <h3>One known size</h3>
-      <div class="row" style="flex-wrap:wrap;gap:6px">
-        <select id="shopDim" class="btn"><option value="h">Overall height</option><option value="w">Overall width</option><option value="d">Overall depth</option></select>
-        <input id="shopSize" type="text" placeholder="e.g. 32 in or 813 mm" style="flex:1;min-width:8em;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px">
+      <h3>Reference details or changes <span style="font-size:11px;color:var(--dim)">(optional)</span></h3>
+      <textarea id="shopReferenceNotes" rows="3" placeholder="Paste listing details or dimensions, and describe any changes you want to make" style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px">${esc(st.referenceNotes)}</textarea>
+      <h3>Target build size <span style="font-size:11px;color:var(--dim)">(optional)</span></h3>
+      <div class="shopTargetSize">
+        <label style="font-size:12px">Width<input id="shopWidth" type="text" value="${esc(size.wLabel || '')}" placeholder="e.g. 48 in" style="display:block;width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px"></label>
+        <label style="font-size:12px">Depth<input id="shopDepth" type="text" value="${esc(size.dLabel || '')}" placeholder="e.g. 18 in" style="display:block;width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px"></label>
+        <label style="font-size:12px">Height<input id="shopHeight" type="text" value="${esc(size.hLabel || '')}" placeholder="e.g. 32 in" style="display:block;width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px"></label>
       </div>
-      <div class="chk" style="margin-top:6px"><input type="checkbox" id="shopNoSize"${st.noSize ? ' checked' : ''}><label for="shopNoSize">I don’t know a size — accuracy will be lower</label></div>
+      <div class="chk" style="margin-top:6px"><input type="checkbox" id="shopNoSize"${st.noSize ? ' checked' : ''}><label for="shopNoSize">I haven’t chosen a size yet — keep scale and buying quantities provisional</label></div>
       <h3>Materials (optional)</h3>
       <textarea id="shopMats" rows="2" placeholder="e.g. oak, ¾″ plywood back" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px">${esc(st.materialsBrief)}</textarea>
       <h3>Domain</h3>
@@ -206,37 +213,81 @@
         <label class="shopMode${st.mode === 'shop' ? ' on' : ''}"><input type="radio" name="shopMode" value="shop"${st.mode === 'shop' ? ' checked' : ''}> <b>Shop-grade</b><span>Real geometry + lists · several minutes · worker</span></label>
         <label class="shopMode${st.mode === 'classic' ? ' on' : ''}"><input type="radio" name="shopMode" value="classic"${st.mode === 'classic' ? ' checked' : ''}> <b>Classic</b><span>Faster simple shapes · Vercel proxy</span></label>
       </div>
-      <p style="font-size:11px;color:var(--dim)">Photos stay in this browser unless you opt in to upload for training. Shop-grade uses the worker key — you don’t paste an API key here.</p>
+      <p style="font-size:11px;color:var(--dim)">Reference images are sent to your selected model provider for analysis and to the Shop-grade worker for model generation. This screen does not add them to a training dataset. Model calls may incur provider costs.</p>
       <button class="btn pri" id="shopContinue" style="width:100%;margin-top:10px" disabled>${st.mode === 'classic' ? 'Continue to Classic Create' : 'Continue to read-back'}</button>
     </div>`;
   };
 
   Shop.readbackHtml = function (inventory) {
-    const inv = inventory || {};
-    const parts = (inv.parts || inv.members || []).slice(0, 12);
-    const partRows = parts.length
-      ? parts.map((p, i) => {
-        const name = typeof p === 'string' ? p : (p.name || p.id || 'Part ' + (i + 1));
-        return `<tr><td>${esc(name)}</td><td><input data-part="${i}" value="${esc(name)}" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:2px 4px"></td></tr>`;
-      }).join('')
-      : `<tr><td colspan="2" style="color:var(--dim)">Parts will be listed after inventory — confirm assumptions below and start.</td></tr>`;
+    const st = Shop.state;
+    const inv = st.reviewInventory || inventory || {};
+    let parts = Array.isArray(inv.parts) ? inv.parts.slice(0, 16) : [];
+    if (!Array.isArray(inv.parts) && inv.counts) {
+      parts = Object.entries(inv.counts).filter(([, count]) => Number(count) > 0)
+        .map(([role, count]) => ({ role, count, shape: 'unknown' }));
+    }
+    const roleOptions = ['leg', 'top', 'side', 'drawer', 'door', 'shelf', 'rail', 'panel', 'stretcher', 'arm', 'seat', 'back', 'frame', 'cushion', 'other'];
+    const partRows = parts.length ? parts.map((p, i) => {
+      const role = roleOptions.includes(String(p.role || 'other')) ? String(p.role || 'other') : 'other';
+      const name = String(p.name || role);
+      const count = p.count == null ? 1 : Math.min(100, Math.max(0, Math.round(Number(p.count) || 0)));
+      return `<tr id="shopInvRow-${i}" data-inv-row="${i}"><td><select data-inv-role="${i}" class="btn sm">${roleOptions.map(r => `<option value="${r}"${r === role ? ' selected' : ''}>${r}</option>`).join('')}</select></td><td><input data-inv-name="${i}" value="${esc(name)}" aria-label="Part label" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><input data-inv-count="${i}" type="number" min="0" max="100" step="1" value="${count}" aria-label="Part count" style="width:4.5em;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><button type="button" data-inv-remove="${i}" class="btn sm" aria-label="Remove part">×</button></td></tr>`;
+    }).join('') : `<tr><td colspan="4" style="color:var(--dim)">${st.inspectionStatus === 'analyzing' ? 'Reading visible parts from your reference images…' : st.inspectionStatus === 'failed' ? 'Could not analyze the images. You can still add visible parts manually.' : 'No parts detected yet. Add the parts you want the design to include.'}</td></tr>`;
+    const primaryPhoto = st.photos[0];
+    const boxes = parts.map((p, i) => {
+      const b = p.bbox_primary_1000;
+      if (!Array.isArray(b) || b.length < 4 || !b.slice(0, 4).every(v => Number.isFinite(Number(v)))) return '';
+      const x0 = Math.max(0, Math.min(999, Number(b[0]))), y0 = Math.max(0, Math.min(999, Number(b[1])));
+      const x1 = Math.max(x0 + 1, Math.min(1000, Number(b[2]))), y1 = Math.max(y0 + 1, Math.min(1000, Number(b[3])));
+      const label = esc(p.name || p.role || 'Part');
+      return `<g class="shopBox" data-shop-box="${i}" style="--box-color:hsl(${(i * 67 + 205) % 360} 80% 55%)"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="8"></rect><text x="${x0 + 6}" y="${Math.min(990, y0 + 26)}">${i + 1}. ${label}</text></g>`;
+    }).join('');
+    const overlay = primaryPhoto && boxes ? `<div class="shopImageOverlay"><img src="${primaryPhoto.url}" alt="Primary reference with detected part regions"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${boxes}</svg></div><p class="card" style="font-size:11px;color:var(--dim)">Approximate image regions, not measurements. Select a box to jump to its part row.</p>` : '';
+    const aspect = inv.aspect ? `Estimated proportions W:D:H ${[inv.aspect.w, inv.aspect.d, inv.aspect.h].map(x => (+x || 0).toFixed(2)).join(' : ')} (review against your target size).` : '';
+    const inventoryNotes = inv.notes ? `<p class="card" style="font-size:12px">Image read: ${esc(inv.notes)}</p>` : '';
+    const target = st.knownSize && !st.noSize ? [
+      st.knownSize.wLabel && 'W ' + st.knownSize.wLabel,
+      st.knownSize.dLabel && 'D ' + st.knownSize.dLabel,
+      st.knownSize.hLabel && 'H ' + st.knownSize.hLabel
+    ].filter(Boolean).join(' × ') : 'Not chosen — model and quantities stay provisional';
+    const refs = st.photos.map((p, i) => `${i + 1}. ${esc(p.role || 'detail')}${i === 0 ? ' (primary view)' : ''}`).join('<br>') || 'No reference image selected';
+    const briefRows = [
+      ['Reference views', refs],
+      ['Target build size', esc(target)],
+      ['Materials', esc(st.materialsBrief || 'Not specified; defaults will be labeled')],
+      ['Listing details / changes', esc(st.referenceNotes || 'None provided')]
+    ].map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('');
+    const inferredAssumptions = [];
+    if (Array.isArray(inv.joineryGuess) && inv.joineryGuess.length) inferredAssumptions.push('Inferred joinery (confirm before cutting): ' + inv.joineryGuess.join(', '));
+    if (Array.isArray(inv.materialsGuess) && inv.materialsGuess.length) inferredAssumptions.push('Image-based material guess: ' + inv.materialsGuess.join(', '));
     const assumptions = Shop.state.assumptions.length
       ? Shop.state.assumptions
       : [
-        Shop.state.noSize ? 'Scale: estimated from proportions (no known size)' : 'Scale: from your known size',
-        'Thickness: typical furniture stock unless noted',
-        Shop.state.materialsBrief ? 'Material: ' + Shop.state.materialsBrief : 'Material: default hardwood / plywood'
+        Shop.state.noSize ? 'Target build size not chosen: dimensions and buying quantities are provisional' : 'Part dimensions follow your target build size',
+        'Board thickness and hidden construction need confirmation',
+        ...inferredAssumptions,
+        Shop.state.materialsBrief ? 'Chosen material: ' + Shop.state.materialsBrief : 'Material choice not confirmed'
       ];
-    Shop.state.assumptions = assumptions;
+    if (!Shop.state.assumptions.length && Shop.state.inspectionStatus !== 'analyzing') Shop.state.assumptions = assumptions;
+    const assumptionMarkup = Shop.state.inspectionStatus === 'analyzing'
+      ? '<p class="card" style="font-size:12px;color:var(--dim)">Assumptions will appear when the image read is complete.</p>'
+      : `<ul id="shopAssume">${assumptions.map((a, i) => `<li><input data-as="${i}" value="${esc(a)}" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:2px 4px"></li>`).join('')}</ul>`;
     return `<div class="shopReadback">
-      <h3>What I see</h3>
-      <table><tr><th>Part</th><th>Name</th></tr>${partRows}</table>
-      <h3>Assumptions</h3>
-      <ul id="shopAssume">${assumptions.map((a, i) => `<li><input data-as="${i}" value="${esc(a)}" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:2px 4px"></li>`).join('')}</ul>
+      <h3>Review the design brief</h3>
+      <p class="card" style="font-size:12px;color:var(--dim)">Check the initial image read and correct visible part types or counts. Hidden joinery and construction remain assumptions until you confirm them.</p>
+      <table class="shopBrief">${briefRows}</table>
+      <h3>Visible parts to include</h3>
+      ${inventoryNotes}
+      ${overlay}
+      ${aspect ? `<p class="card" style="font-size:12px;color:var(--dim)">${esc(aspect)}</p>` : ''}
+      <table class="shopInventory"><thead><tr><th>Role</th><th>Part label</th><th>Count</th><th></th></tr></thead><tbody>${partRows}</tbody></table>
+      <button type="button" id="shopAddPart" class="btn sm" style="margin-top:6px">Add visible part</button>
+      <h3>Starting assumptions</h3>
+      ${assumptionMarkup}
       <h3>Questions</h3>
       <div class="card" style="font-size:12px;color:var(--dim)">At most two questions when something is ambiguous. Skip = use best guess.</div>
       <div id="shopQs"></div>
-      <button class="btn pri" id="shopStartBuild" style="width:100%;margin-top:10px">Start build</button>
+      <button class="btn pri" id="shopStartBuild" style="width:100%;margin-top:10px"${st.inspectionStatus === 'analyzing' ? ' disabled' : ''}>${st.inspectionStatus === 'analyzing' ? 'Reading reference images…' : 'Generate draft model'}</button>
       <button class="btn sm" id="shopBackIntake" style="width:100%;margin-top:6px">Back</button>
     </div>`;
   };
@@ -248,12 +299,12 @@
     return `<div class="shopReview">
       <div class="card"><b>Review</b>
         <div style="margin-top:6px">${badge(match === 'Match' || match === 'Good' ? 'good' : match === 'Close' || match === 'Close+' ? 'close' : 'check')} photo match ·
-          ${badge(opts.knownSize ? 'measured' : 'estimated')} scale ·
+          ${esc(opts.knownSize ? 'target size set' : 'size estimated')} ·
           ${esc(String(opts.partCount || '—'))} part types</div>
-        <div style="font-size:12px;color:var(--dim);margin-top:6px">Size vs known: ${esc(opts.sizeNote || (opts.knownSize ? 'checked against your measurement' : 'no known size — lists are estimates'))}</div>
+        <div style="font-size:12px;color:var(--dim);margin-top:6px">${esc(opts.sizeNote || (opts.knownSize ? 'Model dimensions follow your chosen build size' : 'Choose a build size before treating the lists as ready to use'))}</div>
       </div>
       <div class="grid2" style="margin-top:8px">
-        <button class="btn pri sm" id="shopAccept">Accept and plan the build</button>
+        <button class="btn pri sm" id="shopAccept">${opts.knownSize ? 'Accept and plan the build' : 'Choose a size to plan the build'}</button>
         <button class="btn sm" id="shopFix">Fix something</button>
       </div>
       <button class="btn sm" id="shopRetry" style="width:100%;margin-top:6px">Try again</button>
@@ -298,19 +349,23 @@
   Shop.buildPrompt = function () {
     const st = Shop.state;
     const bits = [
-      'Build shop-grade furniture from the reference photo.',
+      'Create a buildable woodworking design inspired by the reference image. The user may be adapting an online inspiration image; do not assume they own or can measure the pictured object.',
       'Produce an assembly (STL/STEP) and cut/material lists via tools.',
       'Domain profile: ' + (st.domain || 'woodworking') + '.'
     ];
     if (st.knownSize && !st.noSize) {
-      const dim = st.knownSize.dim === 'w' ? 'width' : st.knownSize.dim === 'd' ? 'depth' : 'height';
-      bits.push('Known overall ' + dim + ': ' + st.knownSize.label + ' (' + Math.round(st.knownSize.valueMm) + ' mm).');
+      const names = { wMm: 'width', dMm: 'depth', hMm: 'height' };
+      const targets = Object.keys(names).filter(k => Number(st.knownSize[k]) > 0)
+        .map(k => names[k] + ' ' + Math.round(Number(st.knownSize[k])) + ' mm');
+      if (targets.length) bits.push('AUTHORITATIVE TARGET BUILD SIZE (adapt the reference design to these overall dimensions): ' + targets.join(', ') + '.');
     } else {
-      bits.push('No known size — estimate scale from proportions and ask_user only if stuck.');
+      bits.push('The user has not chosen a target build size. Preserve proportions and label all dimensions and buying quantities as provisional estimates; ask the user to choose a target size before presenting the plan as ready to build.');
     }
     if (st.materialsBrief) bits.push('Materials: ' + st.materialsBrief);
+    if (st.referenceNotes) bits.push('User-provided reference/listing details and design changes (not independently verified): ' + st.referenceNotes);
+    if (st.reviewInventory) bits.push('USER-REVIEWED VISIBLE PART INVENTORY (use these roles and counts; count zero means omit the part): ' + JSON.stringify(st.reviewInventory));
     (st.assumptions || []).forEach(a => bits.push('Assumption: ' + a));
-    if (st.photos.length > 1) bits.push('User provided ' + st.photos.length + ' photos; primary is front/overall.');
+    if (st.photos.length > 1) bits.push('User provided labeled reference views: ' + st.photos.map((p, i) => (i + 1) + '=' + (p.role || 'detail')).join(', ') + '. The first image is the primary appearance reference.');
     return bits.join(' ');
   };
 
@@ -320,23 +375,21 @@
     const body = {
       prompt: Shop.buildPrompt(),
       photo_b64: photo,
+      photos: st.photos.slice(0, 4).map(p => ({ role: p.role || 'detail', data_url: p.url })),
       domain: st.domain || 'woodworking',
       run: true,
       async: true
     };
-    /* User-known overall size → worker targets_mm (authoritative). */
-    if (st.knownSize && !st.noSize && st.knownSize.valueMm) {
-      const mm = Math.round(Number(st.knownSize.valueMm));
+    /* User-selected target build size → worker targets_mm (authoritative). */
+    if (st.knownSize && !st.noSize && (st.knownSize.valueMm || st.knownSize.wMm || st.knownSize.dMm || st.knownSize.hMm)) {
       const known = {};
-      if (st.knownSize.dim === 'w') known.w = mm;
-      else if (st.knownSize.dim === 'd') known.d = mm;
-      else known.h = mm;
-      /* If intake collected all three, prefer full object */
-      if (st.knownSize.wMm || st.knownSize.dMm || st.knownSize.hMm) {
-        if (st.knownSize.wMm) known.w = Math.round(Number(st.knownSize.wMm));
-        if (st.knownSize.dMm) known.d = Math.round(Number(st.knownSize.dMm));
-        if (st.knownSize.hMm) known.h = Math.round(Number(st.knownSize.hMm));
+      if (st.knownSize.valueMm) {
+        const axis = st.knownSize.dim === 'w' ? 'w' : st.knownSize.dim === 'd' ? 'd' : 'h';
+        known[axis] = Math.round(Number(st.knownSize.valueMm));
       }
+      if (st.knownSize.wMm) known.w = Math.round(Number(st.knownSize.wMm));
+      if (st.knownSize.dMm) known.d = Math.round(Number(st.knownSize.dMm));
+      if (st.knownSize.hMm) known.h = Math.round(Number(st.knownSize.hMm));
       body.known_mm = known;
       body.targets_mm = known;
     }

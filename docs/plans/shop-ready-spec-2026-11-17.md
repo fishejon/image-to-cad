@@ -2,7 +2,7 @@
 
 Prepared for the fishejon/image-to-cad project · November 17, 2026 · Draft v1 for implementing agents
 
-> **Status: ACTIVE.** Supersedes day-to-day sequencing in [`product-plan-2026-11-10.md`](product-plan-2026-11-10.md) for work after P4. Keep that doc for locked decisions D1–D12 and historical P0–P4 context.
+> **Status: TECHNICAL BACKGROUND.** This spec describes a physical-object photo measurement path. The product direction and sequencing for internet inspiration images now live in [`reference-to-build.md`](reference-to-build.md). Reuse its deterministic geometry, provenance, verification, and shop-output work where it fits; do not require calibrated photos or a scale marker for the inspiration-image path.
 
 ## 1. Purpose and definition of done
 

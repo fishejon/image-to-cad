@@ -1,6 +1,8 @@
 # Image → CAD
 
-Feed it a picture. Get a **parametric 3D model** built from real parts and joints, a **Lego-style build guide**, a **cut list**, and **print-ready STL files** that are split to fit your printer bed. Everything runs in the browser with Three.js.
+Start with an inspiration image and choose the size you want to build. Get an editable **parametric 3D woodworking design** built from real parts and joints, a **build guide**, a **cut list**, and material estimates. The browser viewer helps you review the design; export tools support downstream fabrication.
+
+Product roadmap: [`docs/plans/reference-to-build.md`](docs/plans/reference-to-build.md).
 
 * **Spec-driven CAD workspace**: assembly tree, explode, assembly-sequence animation, section plane, measure (vertex snapping), sliders for dimensions and moving parts, inspector with joinery.
 * **Exact boolean engine** for rectilinear parts: mortises, dados, grooves, rabbets and box joints are real geometry; parts are watertight by construction.
@@ -39,7 +41,7 @@ Full steps: [`docs/deploy-worker.md`](docs/deploy-worker.md) · helper: `scripts
 Hobby plans cap serverless request bodies at about 4.5 MB. Pictures are downscaled in the browser first; if a run still fails on size, use the browser API-key provider for that image.
 
 ## Designing from a picture
-Open the **AI** tab, drop/paste a picture, optionally add a brief ("height 850 mm, solid oak, no screws"), choose a provider and press **Generate**.
+In **Shop-grade**, upload up to four reference images and label them front, side, rear, or detail. Enter the size you want to build and paste any useful product listing details or design changes. Without a target size, the model is a concept and its material quantities remain provisional. The app uses the uploaded images and text you provide; it does not fetch a product page from a URL. **Classic Create** remains available for a faster single-image model.
 
 | Provider | Use when |
 |---|---|
