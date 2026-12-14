@@ -125,6 +125,10 @@ function newDesign() {
     CAD.shop.state.noSize = false;
     CAD.shop.state.materialsBrief = '';
     CAD.shop.state.referenceNotes = '';
+    CAD.shop.state.designOptions = {
+      caseThicknessLabel: '', overhangLabel: '', drawers: '', shelves: '', bays: '',
+      legStance: 'reference', edgeProfile: 'reference'
+    };
     CAD.shop.state.inspectionStatus = '';
     CAD.shop.state.reviewInventory = null;
     CAD.shop.state.assumptions = [];
@@ -1160,17 +1164,34 @@ function bindShopIntake() {
   $$('#p-ai input[name=shopMode]').forEach(r => r.onchange = () => { CAD.shop.state.mode = r.value; renderAI(); });
   if ($('#shopDomain')) $('#shopDomain').onchange = () => { CAD.shop.state.domain = $('#shopDomain').value; };
   const go = $('#shopContinue');
+  const readDesignOptions = () => {
+    const state = CAD.shop.state.designOptions || (CAD.shop.state.designOptions = {});
+    state.caseThicknessLabel = ($('#shopCaseThickness') && $('#shopCaseThickness').value || '').trim();
+    state.overhangLabel = ($('#shopOverhang') && $('#shopOverhang').value || '').trim();
+    state.legStance = ($('#shopLegStance') && $('#shopLegStance').value) || 'reference';
+    state.edgeProfile = ($('#shopEdgeProfile') && $('#shopEdgeProfile').value) || 'reference';
+    ['drawers', 'shelves', 'bays'].forEach(key => {
+      const input = $('#shop' + key[0].toUpperCase() + key.slice(1));
+      state[key] = input && input.value.trim() !== '' ? input.value.trim() : '';
+    });
+    const thickness = state.caseThicknessLabel ? parseShopLength(state.caseThicknessLabel) : NaN;
+    const overhang = state.overhangLabel ? parseShopLength(state.overhangLabel) : NaN;
+    state.caseThicknessMm = Number.isFinite(thickness) && thickness > 0 ? thickness : null;
+    state.overhangMm = Number.isFinite(overhang) && overhang >= 0 ? overhang : null;
+    return state;
+  };
   const syncGo = () => {
     const hasSizeInput = ['shopWidth', 'shopDepth', 'shopHeight'].some(id => (($('#' + id) && $('#' + id).value) || '').trim());
     if (hasSizeInput && $('#shopNoSize')) $('#shopNoSize').checked = false;
     CAD.shop.state.noSize = !!($('#shopNoSize') && $('#shopNoSize').checked);
     CAD.shop.state.materialsBrief = ($('#shopMats') && $('#shopMats').value) || '';
     CAD.shop.state.referenceNotes = ($('#shopReferenceNotes') && $('#shopReferenceNotes').value) || '';
+    readDesignOptions();
     if ($('#shopDomain')) CAD.shop.state.domain = $('#shopDomain').value;
     const hasPhoto = CAD.shop.state.photos.length || S.ai.img;
     if (go) go.disabled = !hasPhoto;
   };
-  ['shopNoSize', 'shopMats', 'shopReferenceNotes', 'shopWidth', 'shopDepth', 'shopHeight', 'shopDomain'].forEach(id => { const el = $('#' + id); if (el) el.oninput = syncGo; el && (el.onchange = syncGo); });
+  ['shopNoSize', 'shopMats', 'shopReferenceNotes', 'shopWidth', 'shopDepth', 'shopHeight', 'shopDomain', 'shopCaseThickness', 'shopOverhang', 'shopDrawers', 'shopShelves', 'shopBays', 'shopLegStance', 'shopEdgeProfile'].forEach(id => { const el = $('#' + id); if (el) el.oninput = syncGo; el && (el.onchange = syncGo); });
   syncGo();
   if (go) go.onclick = async () => {
     CAD.shop.state.noSize = !!($('#shopNoSize') && $('#shopNoSize').checked);
@@ -1194,6 +1215,15 @@ function bindShopIntake() {
     CAD.shop.state.knownSize = hasTargetSize ? targetSize : null;
     CAD.shop.state.materialsBrief = ($('#shopMats') && $('#shopMats').value) || '';
     CAD.shop.state.referenceNotes = ($('#shopReferenceNotes') && $('#shopReferenceNotes').value) || '';
+    const designOptions = readDesignOptions();
+    if (designOptions.caseThicknessLabel && !(designOptions.caseThicknessMm > 0)) return toast('Could not parse board thickness — try e.g. 3/4 in or 19 mm');
+    if (designOptions.overhangLabel && !(designOptions.overhangMm >= 0)) return toast('Could not parse top overhang — try e.g. 1 in or 25 mm');
+    const countLimits = { drawers: 40, shelves: 40, bays: 20 };
+    for (const [key, max] of Object.entries(countLimits)) {
+      const value = designOptions[key];
+      if (value !== '' && (!/^\d+$/.test(value) || Number(value) > max)) return toast(key[0].toUpperCase() + key.slice(1) + ' must be a whole number from 0 to ' + max);
+      if (value !== '') designOptions[key] = Number(value);
+    }
     if (CAD.shop.state.mode === 'classic') {
       S.shopScreen = null;
       /* fall through to classic create with photo already set */
@@ -1210,7 +1240,7 @@ function bindShopIntake() {
     if (targetSize.wMm) metrics.wMm = targetSize.wMm;
     if (targetSize.dMm) metrics.dMm = targetSize.dMm;
     if (targetSize.hMm) metrics.hMm = targetSize.hMm;
-    const inspectionHints = [CAD.shop.state.referenceNotes, CAD.shop.state.materialsBrief].filter(Boolean).join('\n');
+    const inspectionHints = [CAD.shop.state.referenceNotes, CAD.shop.state.materialsBrief, ...CAD.shop.designOptionLines()].filter(Boolean).join('\n');
     const selectedModel = ($('#aiModel') && $('#aiModel').value) || AI_MODELS[0].id;
     const runId = CAD.store.newRunId ? CAD.store.newRunId() : ('inspect-' + Date.now().toString(36));
     CAD.shop.state.inspectionStatus = 'analyzing';

@@ -42,7 +42,8 @@
 - [x] Run a separate vision-only pass before generation; show editable part roles/names/counts, aspect proportions, and inferred assumptions — `src/ai/vision.js`, `src/ui/shop.js`, `src/ui/app.js`. Code path implemented; manual verification remains.
 - [x] Show approximate per-part bounding regions over the primary reference image — `src/ai/vision.js`, `src/ui/shop.js`, `src/ui/style.css`. Model-proposed overlays are labeled approximate; manual verification remains.
 - [x] Make overlay regions selectable and link each selection to its editable inventory row — `src/ui/shop.js`, `src/ui/app.js`, `src/ui/style.css`. Code path implemented; browser verification remains.
-- [ ] Add explicit controls for overall dimensions, board thickness, drawer/shelf/bay counts, leg stance, overhangs, and major profiles; wire them to parametric model parameters — `src/core/spec.js`, `src/ui/app.js`, worker IR/construct path.
+- [x] Collect board thickness, top overhang, drawer/shelf/bay counts, leg stance, and edge treatment; validate them and pass them as explicit generation constraints — `src/ui/shop.js`, `src/ui/app.js`. Constraints also inform the initial image read and appear in the review brief; browser verification remains.
+- [ ] Wire accepted construction choices and overall dimensions to editable parametric model parameters — `src/core/spec.js`, worker IR/construct path.
 - [ ] Attach provenance and confidence to geometry and assumptions (user target, image-visible, inferred, defaulted); surface them in review and exports — worker schemas, `src/ui/shop.js`, `src/ui/terms.js`.
 - [ ] Ask only about consequential unknowns (e.g. back construction, drawer slides, joinery); let the user accept a labeled default — worker `ask_user`, review UI.
 
@@ -86,6 +87,6 @@
 
 ## Execution status — 2026-12-13
 
-Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. README and older physical-photo plans now point to this roadmap.
+Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. The intake also collects and validates board thickness, overhang, layout counts, leg stance, and edge treatment, then passes them into the image read and generation prompt. README and older physical-photo plans now point to this roadmap.
 
-Automated and browser verification have not been run. Next implementation step: add structured controls for major dimensions and layout, then verify the complete intake → inspect → correction → worker → review → lists path.
+Automated and browser verification have not been run. Next implementation step: connect accepted constraints to editable model parameters, then verify the complete intake → inspect → correction → worker → review → lists path.

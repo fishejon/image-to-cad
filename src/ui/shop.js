@@ -32,6 +32,10 @@
     noSize: false,
     materialsBrief: '',
     referenceNotes: '',
+    designOptions: {
+      caseThicknessLabel: '', overhangLabel: '', drawers: '', shelves: '', bays: '',
+      legStance: 'reference', edgeProfile: 'reference'
+    },
     inspectionStatus: '',
     reviewInventory: null,
     photos: [], /* { url, role } */
@@ -186,6 +190,7 @@
     const st = Shop.state;
     const photos = st.photos.map((p, i) => `<div class="shopPhotoChip"><img src="${p.url}" alt=""><select aria-label="Reference view ${i + 1} type" data-role="${i}" class="btn sm">${['front', 'side', 'rear', 'detail'].map(role => `<option value="${role}"${(p.role || 'front') === role ? ' selected' : ''}>${role}</option>`).join('')}</select><button type="button" data-rm="${i}" class="btn sm">×</button></div>`).join('');
     const size = st.knownSize || {};
+    const opts = st.designOptions || {};
     return `<div class="shopIntake">
       <h3>New design · Shop-grade</h3>
       <p class="card" style="font-size:12px;color:var(--dim)">Start from an inspiration image, then choose the size you want to build. The pictured piece does not need to be available to measure.</p>
@@ -205,6 +210,17 @@
       <div class="chk" style="margin-top:6px"><input type="checkbox" id="shopNoSize"${st.noSize ? ' checked' : ''}><label for="shopNoSize">I haven’t chosen a size yet — keep scale and buying quantities provisional</label></div>
       <h3>Materials (optional)</h3>
       <textarea id="shopMats" rows="2" placeholder="e.g. oak, ¾″ plywood back" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px">${esc(st.materialsBrief)}</textarea>
+      <details class="shopDesignOptions"><summary>Construction choices <span>(optional)</span></summary>
+        <div class="shopDesignGrid">
+          <label>Board thickness<input id="shopCaseThickness" type="text" value="${esc(opts.caseThicknessLabel || '')}" placeholder="e.g. 3/4 in" /></label>
+          <label>Top overhang<input id="shopOverhang" type="text" value="${esc(opts.overhangLabel || '')}" placeholder="e.g. 1 in" /></label>
+          <label>Drawer count<input id="shopDrawers" type="number" min="0" max="40" step="1" value="${esc(opts.drawers || '')}" placeholder="Use image count" /></label>
+          <label>Shelf count<input id="shopShelves" type="number" min="0" max="40" step="1" value="${esc(opts.shelves || '')}" placeholder="Use image count" /></label>
+          <label>Open bay count<input id="shopBays" type="number" min="0" max="20" step="1" value="${esc(opts.bays || '')}" placeholder="Use image layout" /></label>
+          <label>Leg stance<select id="shopLegStance"><option value="reference"${(opts.legStance || 'reference') === 'reference' ? ' selected' : ''}>Follow reference</option><option value="vertical"${opts.legStance === 'vertical' ? ' selected' : ''}>Vertical</option><option value="splayed"${opts.legStance === 'splayed' ? ' selected' : ''}>Splayed</option><option value="tapered"${opts.legStance === 'tapered' ? ' selected' : ''}>Tapered</option></select></label>
+          <label>Edge treatment<select id="shopEdgeProfile"><option value="reference"${(opts.edgeProfile || 'reference') === 'reference' ? ' selected' : ''}>Follow reference</option><option value="square"${opts.edgeProfile === 'square' ? ' selected' : ''}>Square</option><option value="eased"${opts.edgeProfile === 'eased' ? ' selected' : ''}>Lightly eased</option><option value="roundover"${opts.edgeProfile === 'roundover' ? ' selected' : ''}>Roundover</option><option value="chamfer"${opts.edgeProfile === 'chamfer' ? ' selected' : ''}>Chamfer</option></select></label>
+        </div>
+      </details>
       <h3>Domain</h3>
       <select id="shopDomain" class="btn" style="width:100%">${Object.keys(Shop.domainProfiles).map(k =>
         `<option value="${esc(k)}"${(st.domain || 'woodworking') === k ? ' selected' : ''}>${esc(Shop.domainProfiles[k].label)}</option>`).join('')}</select>
@@ -255,7 +271,8 @@
       ['Reference views', refs],
       ['Target build size', esc(target)],
       ['Materials', esc(st.materialsBrief || 'Not specified; defaults will be labeled')],
-      ['Listing details / changes', esc(st.referenceNotes || 'None provided')]
+      ['Listing details / changes', esc(st.referenceNotes || 'None provided')],
+      ['Construction choices', esc(Shop.designOptionLines().join('; ') || 'Use image interpretation and labeled defaults')]
     ].map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('');
     const inferredAssumptions = [];
     if (Array.isArray(inv.joineryGuess) && inv.joineryGuess.length) inferredAssumptions.push('Inferred joinery (confirm before cutting): ' + inv.joineryGuess.join(', '));
@@ -264,7 +281,9 @@
       ? Shop.state.assumptions
       : [
         Shop.state.noSize ? 'Target build size not chosen: dimensions and buying quantities are provisional' : 'Part dimensions follow your target build size',
-        'Board thickness and hidden construction need confirmation',
+        Shop.state.designOptions && Shop.state.designOptions.caseThicknessMm > 0
+          ? 'Board thickness is user specified; confirm its fit with the final joinery and stock choices'
+          : 'Board thickness and hidden construction need confirmation',
         ...inferredAssumptions,
         Shop.state.materialsBrief ? 'Chosen material: ' + Shop.state.materialsBrief : 'Material choice not confirmed'
       ];
@@ -363,10 +382,24 @@
     }
     if (st.materialsBrief) bits.push('Materials: ' + st.materialsBrief);
     if (st.referenceNotes) bits.push('User-provided reference/listing details and design changes (not independently verified): ' + st.referenceNotes);
+    Shop.designOptionLines().forEach(line => bits.push('USER BUILD CONSTRAINT: ' + line));
     if (st.reviewInventory) bits.push('USER-REVIEWED VISIBLE PART INVENTORY (use these roles and counts; count zero means omit the part): ' + JSON.stringify(st.reviewInventory));
     (st.assumptions || []).forEach(a => bits.push('Assumption: ' + a));
     if (st.photos.length > 1) bits.push('User provided labeled reference views: ' + st.photos.map((p, i) => (i + 1) + '=' + (p.role || 'detail')).join(', ') + '. The first image is the primary appearance reference.');
     return bits.join(' ');
+  };
+
+  Shop.designOptionLines = function () {
+    const o = Shop.state.designOptions || {};
+    const lines = [];
+    if (o.caseThicknessMm > 0) lines.push('use nominal board thickness ' + Math.round(o.caseThicknessMm) + ' mm for the main case/frame stock');
+    if (o.overhangMm >= 0 && o.overhangLabel) lines.push('set the tabletop overhang beyond the supporting case/frame edges to ' + Math.round(o.overhangMm) + ' mm; apply evenly unless the reference or user notes specify otherwise');
+    if (o.drawers !== '' && o.drawers != null) lines.push('drawer count = ' + Number(o.drawers) + ' (overrides image inference)');
+    if (o.shelves !== '' && o.shelves != null) lines.push('shelf count = ' + Number(o.shelves) + ' (overrides image inference)');
+    if (o.bays !== '' && o.bays != null) lines.push('open bay count = ' + Number(o.bays) + ' (overrides image inference)');
+    if (o.legStance && o.legStance !== 'reference') lines.push('leg stance = ' + o.legStance);
+    if (o.edgeProfile && o.edgeProfile !== 'reference') lines.push('visible edge treatment = ' + o.edgeProfile);
+    return lines;
   };
 
   Shop.createAndRunJob = async function () {
