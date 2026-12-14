@@ -1263,6 +1263,10 @@ function bindShopIntake() {
         p.name = p.name || p.role || 'Part';
         if (!allowedRoles.includes(p.role)) p.role = 'other';
         if (p.count == null) p.count = 1;
+        p.provenance = ({ measured: 'image-visible', assumed: 'inferred' })[p.provenance] || p.provenance;
+        if (!['image-visible', 'inferred', 'unknown'].includes(p.provenance)) p.provenance = 'unknown';
+        const confidence = Number(p.confidence);
+        p.confidence = Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : (p.provenance === 'unknown' ? 0.25 : 0.5);
       });
       CAD.shop.state.reviewInventory = JSON.parse(JSON.stringify(inventory));
       CAD.shop.state.inspectionStatus = 'ready';
@@ -1281,11 +1285,17 @@ function bindShopReadback() {
   const parts = (CAD.shop.state.reviewInventory && CAD.shop.state.reviewInventory.parts) || [];
   const updatePart = (el, key, convert) => {
     const p = parts[+el.dataset[key]];
-    if (p) p[key === 'invCount' ? 'count' : key === 'invRole' ? 'role' : 'name'] = convert ? convert(el.value) : el.value;
+    if (p) p[key === 'invCount' ? 'count' : key === 'invRole' ? 'role' : key === 'invProvenance' ? 'provenance' : key === 'invConfidence' ? 'confidence' : 'name'] = convert ? convert(el.value) : el.value;
   };
   $$('#p-ai [data-inv-role]').forEach(el => el.onchange = () => updatePart(el, 'invRole'));
   $$('#p-ai [data-inv-name]').forEach(el => el.oninput = () => updatePart(el, 'invName'));
   $$('#p-ai [data-inv-count]').forEach(el => el.oninput = () => updatePart(el, 'invCount', v => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))));
+  $$('#p-ai [data-inv-provenance]').forEach(el => el.onchange = () => updatePart(el, 'invProvenance'));
+  $$('#p-ai [data-inv-confidence]').forEach(el => el.oninput = () => {
+    updatePart(el, 'invConfidence', v => Math.max(0, Math.min(1, Number(v) / 100)));
+    const label = $('#shopConfidence-' + el.dataset.invConfidence);
+    if (label) label.textContent = Math.round(Number(el.value)) + '%';
+  });
   const focusInventoryRow = index => {
     $$('#p-ai [data-inv-row]').forEach(row => row.classList.toggle('selected', +row.dataset.invRow === index));
     const row = $('#shopInvRow-' + index);
@@ -1294,7 +1304,7 @@ function bindShopReadback() {
   $$('#p-ai [data-shop-box]').forEach(el => el.onclick = () => focusInventoryRow(+el.dataset.shopBox));
   $$('#p-ai [data-inv-row]').forEach(el => el.onclick = e => { if (!e.target.closest('input,select,button')) focusInventoryRow(+el.dataset.invRow); });
   $$('#p-ai [data-inv-remove]').forEach(el => el.onclick = () => { parts.splice(+el.dataset.invRemove, 1); renderAI(); });
-  $('#shopAddPart') && ($('#shopAddPart').onclick = () => { CAD.shop.state.reviewInventory = CAD.shop.state.reviewInventory || { object: 'Furniture design', parts: [] }; CAD.shop.state.reviewInventory.parts = CAD.shop.state.reviewInventory.parts || []; CAD.shop.state.reviewInventory.parts.push({ role: 'other', name: 'New part', count: 1, shape: 'unknown', provenance: 'user' }); renderAI(); });
+  $('#shopAddPart') && ($('#shopAddPart').onclick = () => { CAD.shop.state.reviewInventory = CAD.shop.state.reviewInventory || { object: 'Furniture design', parts: [] }; CAD.shop.state.reviewInventory.parts = CAD.shop.state.reviewInventory.parts || []; CAD.shop.state.reviewInventory.parts.push({ role: 'other', name: 'New part', count: 1, shape: 'unknown', provenance: 'user-specified', confidence: 1 }); renderAI(); });
   $('#shopStartBuild') && ($('#shopStartBuild').onclick = () => startShopBuild());
 }
 function stopShopPoll() {

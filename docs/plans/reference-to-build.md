@@ -44,7 +44,8 @@
 - [x] Make overlay regions selectable and link each selection to its editable inventory row — `src/ui/shop.js`, `src/ui/app.js`, `src/ui/style.css`. Code path implemented; browser verification remains.
 - [x] Collect board thickness, top overhang, drawer/shelf/bay counts, leg stance, and edge treatment; validate them and pass them as explicit generation constraints — `src/ui/shop.js`, `src/ui/app.js`. Constraints also inform the initial image read and appear in the review brief; browser verification remains.
 - [ ] Wire accepted construction choices and overall dimensions to editable parametric model parameters — `src/core/spec.js`, worker IR/construct path.
-- [ ] Attach provenance and confidence to geometry and assumptions (user target, image-visible, inferred, defaulted); surface them in review and exports — worker schemas, `src/ui/shop.js`, `src/ui/terms.js`.
+- [x] Record and edit source/confidence for image-read parts; preserve the reviewed inventory with the exported browser design — `src/ai/vision.js`, `src/ui/shop.js`, `src/ui/app.js`. Confidence describes certainty in the visual interpretation, not measurement accuracy; browser verification remains.
+- [ ] Carry provenance and confidence onto actual worker geometry, assumptions, and shop lists (user target, image-visible, inferred, defaulted) — worker schemas and artifact pipeline.
 - [ ] Ask only about consequential unknowns (e.g. back construction, drawer slides, joinery); let the user accept a labeled default — worker `ask_user`, review UI.
 
 ### Phase 3 — Better visual fidelity and usable CAD geometry
@@ -87,6 +88,6 @@
 
 ## Execution status — 2026-12-13
 
-Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. The intake also collects and validates board thickness, overhang, layout counts, leg stance, and edge treatment, then passes them into the image read and generation prompt. README and older physical-photo plans now point to this roadmap.
+Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts, source, confidence, and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. Reviewed source inventory is kept with the browser design export. The intake also collects and validates board thickness, overhang, layout counts, leg stance, and edge treatment, then passes them into the image read and generation prompt. README and older physical-photo plans now point to this roadmap.
 
-Automated and browser verification have not been run. Next implementation step: connect accepted constraints to editable model parameters, then verify the complete intake → inspect → correction → worker → review → lists path.
+Automated and browser verification have not been run. The browser preview still uses stock-blank boxes and does not parametrize the worker's STEP solids. Next implementation step: establish a shared parametric model/artifact contract between worker output and browser edits, then verify the complete intake → inspect → correction → worker → review → lists path.

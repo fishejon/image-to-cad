@@ -49,7 +49,7 @@ V.INVENTORY_DOC = `{
     "rakeBreak": "seat|mid|floor|crest|none|unknown",
     "notes": "optional: continuity + stance (e.g. front legs slant forward; rear posts rake aft above seat; break at seat)"
   },
-  "parts": [{"role":"leg|top|side|drawer|door|shelf|rail|panel|stretcher|arm|seat|back|frame|cushion|other","count":N,"shape":"square|rect|turned|panel|tapered|slab|continuous|curved","section":"round|square|rect|tapered|oval|unknown","continuity":"separate|continuous|unknown","lean":"vertical|aft|forward|outboard|inboard|unknown","curved":false,"upholstered":false,"provenance":"measured|assumed|unknown","bbox_primary_1000":[x0,y0,x1,y1],"notes":"optional"}],
+  "parts": [{"role":"leg|top|side|drawer|door|shelf|rail|panel|stretcher|arm|seat|back|frame|cushion|other","count":N,"shape":"square|rect|turned|panel|tapered|slab|continuous|curved","section":"round|square|rect|tapered|oval|unknown","continuity":"separate|continuous|unknown","lean":"vertical|aft|forward|outboard|inboard|unknown","curved":false,"upholstered":false,"provenance":"image-visible|inferred|unknown","confidence":0.0,"bbox_primary_1000":[x0,y0,x1,y1],"notes":"optional"}],
   "materialsGuess": ["oak"],
   "joineryGuess": ["mortise and tenon legs into top"],
   "overallGuessMm": {"w":0,"d":0,"h":0},
@@ -898,7 +898,7 @@ V.inspect = async function (o) {
   const text = V.buildInventoryPrompt({
     hints: [o.hints, viewNotes, targetNote ? 'TARGET BUILD SIZE (desired dimensions for the new design, not a measurement of the reference object): ' + targetNote : ''].filter(Boolean).join('\n'),
     inputMode: 'photo'
-  }) + '\n\nReturn visible part types and counts. Do not infer absolute measurements from the image. Treat target dimensions as the size requested for the new build, not a measurement of the pictured object. Clearly flag hidden construction as assumed or unknown.';
+  }) + '\n\nReturn visible part types and counts. For each part set provenance to image-visible when directly visible, inferred when guessed from context, or unknown; set confidence from 0 (uncertain) to 1 (clear). Do not infer absolute measurements from the image. Treat target dimensions as the size requested for the new build, not a measurement of the pictured object. Clearly flag hidden construction as assumed or unknown.';
   const raw = await call(Object.assign({}, provider, {
     signal: o.signal,
     runId: o.runId,
@@ -913,7 +913,7 @@ V.inspect = async function (o) {
   inventory.parts = Array.isArray(inventory.parts) ? inventory.parts.slice(0, 16) : [];
   if (!inventory.parts.length && inventory.counts && typeof inventory.counts === 'object') {
     inventory.parts = Object.entries(inventory.counts).filter(([, count]) => Number(count) > 0)
-      .map(([role, count]) => ({ role, count: Number(count), shape: 'unknown', provenance: 'image-visible' }));
+      .map(([role, count]) => ({ role, count: Number(count), shape: 'unknown', provenance: 'image-visible', confidence: 0.5 }));
   }
   inventory.overallGuessMm = { w: 0, d: 0, h: 0 };
   if (metrics.wMm || metrics.dMm || metrics.hMm) {

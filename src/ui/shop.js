@@ -247,8 +247,11 @@
       const role = roleOptions.includes(String(p.role || 'other')) ? String(p.role || 'other') : 'other';
       const name = String(p.name || role);
       const count = p.count == null ? 1 : Math.min(100, Math.max(0, Math.round(Number(p.count) || 0)));
-      return `<tr id="shopInvRow-${i}" data-inv-row="${i}"><td><select data-inv-role="${i}" class="btn sm">${roleOptions.map(r => `<option value="${r}"${r === role ? ' selected' : ''}>${r}</option>`).join('')}</select></td><td><input data-inv-name="${i}" value="${esc(name)}" aria-label="Part label" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><input data-inv-count="${i}" type="number" min="0" max="100" step="1" value="${count}" aria-label="Part count" style="width:4.5em;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><button type="button" data-inv-remove="${i}" class="btn sm" aria-label="Remove part">×</button></td></tr>`;
-    }).join('') : `<tr><td colspan="4" style="color:var(--dim)">${st.inspectionStatus === 'analyzing' ? 'Reading visible parts from your reference images…' : st.inspectionStatus === 'failed' ? 'Could not analyze the images. You can still add visible parts manually.' : 'No parts detected yet. Add the parts you want the design to include.'}</td></tr>`;
+      const provenanceOptions = ['image-visible', 'inferred', 'user-specified', 'defaulted', 'unknown'];
+      const provenance = provenanceOptions.includes(p.provenance) ? p.provenance : 'unknown';
+      const confidence = Math.round(Math.max(0, Math.min(1, Number.isFinite(Number(p.confidence)) ? Number(p.confidence) : 0.5)) * 100);
+      return `<tr id="shopInvRow-${i}" data-inv-row="${i}"><td><select data-inv-role="${i}" class="btn sm">${roleOptions.map(r => `<option value="${r}"${r === role ? ' selected' : ''}>${r}</option>`).join('')}</select></td><td><input data-inv-name="${i}" value="${esc(name)}" aria-label="Part label" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><input data-inv-count="${i}" type="number" min="0" max="100" step="1" value="${count}" aria-label="Part count" style="width:4.5em;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px"></td><td><select data-inv-provenance="${i}" aria-label="Part evidence source" class="btn sm">${provenanceOptions.map(x => `<option value="${x}"${x === provenance ? ' selected' : ''}>${x.replace('-', ' ')}</option>`).join('')}</select></td><td><input data-inv-confidence="${i}" type="range" min="0" max="100" step="5" value="${confidence}" aria-label="Confidence in part interpretation"><span id="shopConfidence-${i}">${confidence}%</span></td><td><button type="button" data-inv-remove="${i}" class="btn sm" aria-label="Remove part">×</button></td></tr>`;
+    }).join('') : `<tr><td colspan="6" style="color:var(--dim)">${st.inspectionStatus === 'analyzing' ? 'Reading visible parts from your reference images…' : st.inspectionStatus === 'failed' ? 'Could not analyze the images. You can still add visible parts manually.' : 'No parts detected yet. Add the parts you want the design to include.'}</td></tr>`;
     const primaryPhoto = st.photos[0];
     const boxes = parts.map((p, i) => {
       const b = p.bbox_primary_1000;
@@ -296,10 +299,11 @@
       <p class="card" style="font-size:12px;color:var(--dim)">Check the initial image read and correct visible part types or counts. Hidden joinery and construction remain assumptions until you confirm them.</p>
       <table class="shopBrief">${briefRows}</table>
       <h3>Visible parts to include</h3>
+      <p class="card" style="font-size:11px;color:var(--dim)">Evidence tells you whether a part is visible, inferred, or user specified. Adjust confidence before generation; it records certainty in the image read, not dimensional accuracy.</p>
       ${inventoryNotes}
       ${overlay}
       ${aspect ? `<p class="card" style="font-size:12px;color:var(--dim)">${esc(aspect)}</p>` : ''}
-      <table class="shopInventory"><thead><tr><th>Role</th><th>Part label</th><th>Count</th><th></th></tr></thead><tbody>${partRows}</tbody></table>
+      <table class="shopInventory"><thead><tr><th>Role</th><th>Part label</th><th>Count</th><th>Evidence</th><th>Confidence</th><th></th></tr></thead><tbody>${partRows}</tbody></table>
       <button type="button" id="shopAddPart" class="btn sm" style="margin-top:6px">Add visible part</button>
       <h3>Starting assumptions</h3>
       ${assumptionMarkup}
@@ -383,7 +387,7 @@
     if (st.materialsBrief) bits.push('Materials: ' + st.materialsBrief);
     if (st.referenceNotes) bits.push('User-provided reference/listing details and design changes (not independently verified): ' + st.referenceNotes);
     Shop.designOptionLines().forEach(line => bits.push('USER BUILD CONSTRAINT: ' + line));
-    if (st.reviewInventory) bits.push('USER-REVIEWED VISIBLE PART INVENTORY (use these roles and counts; count zero means omit the part): ' + JSON.stringify(st.reviewInventory));
+    if (st.reviewInventory) bits.push('USER-REVIEWED VISIBLE PART INVENTORY (use these roles and counts; count zero means omit the part. provenance and confidence describe how certain the image interpretation is; image boxes are pointers, never dimensions): ' + JSON.stringify(st.reviewInventory));
     (st.assumptions || []).forEach(a => bits.push('Assumption: ' + a));
     if (st.photos.length > 1) bits.push('User provided labeled reference views: ' + st.photos.map((p, i) => (i + 1) + '=' + (p.role || 'detail')).join(', ') + '. The first image is the primary appearance reference.');
     return bits.join(' ');
@@ -549,6 +553,7 @@
       units: 'mm',
       description: meta.description || 'Built by shop-grade worker from photo. Box preview of blanks — download STEP/STL from Ship for exact solids.',
       assumptions: Shop.state.assumptions || [],
+      reviewedSourceInventory: Shop.state.reviewInventory ? JSON.parse(JSON.stringify(Shop.state.reviewInventory)) : null,
       params: {},
       groups: [{ id: 'case', name: 'Parts' }],
       steps: [{ title: 'Worker assembly', parts: parts.map(p => p.id) }],
