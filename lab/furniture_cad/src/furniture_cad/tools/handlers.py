@@ -46,6 +46,7 @@ class ToolContext:
     last_build: dict[str, Any] | None = None
     last_plan: dict[str, Any] | None = None
     reference_photo: Path | None = None
+    reference_photos: list[tuple[Path, str]] = field(default_factory=list)
     targets_mm: dict[str, float] = field(default_factory=dict)
     assembly: Any = None
     last_stl: Path | None = None

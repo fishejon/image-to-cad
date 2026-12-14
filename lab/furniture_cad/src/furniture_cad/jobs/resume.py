@@ -40,6 +40,18 @@ def resume_job(store: JobStore, job_id: str, answer: str) -> dict[str, Any]:
     ctx = ToolContext(work_dir=work)
     if job.photo:
         ctx.reference_photo = Path(job.photo)
+    photos_meta = work / "reference_photos.json"
+    if photos_meta.is_file():
+        try:
+            raw_photos = json.loads(photos_meta.read_text(encoding="utf-8"))
+            ctx.reference_photos = [
+                (Path(p["path"]), str(p.get("role") or "detail"))
+                for p in raw_photos if isinstance(p, dict) and Path(p.get("path", "")).is_file()
+            ][:4]
+        except Exception:
+            ctx.reference_photos = []
+    if not ctx.reference_photos and ctx.reference_photo:
+        ctx.reference_photos = [(ctx.reference_photo, "front")]
     # Restore parts if present
     parts_files = sorted(work.glob("*.parts.json"))
     if parts_files:

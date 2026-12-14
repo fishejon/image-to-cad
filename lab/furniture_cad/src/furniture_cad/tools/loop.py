@@ -51,16 +51,16 @@ parts = [
 ```
 '''.strip()
 
-SYSTEM = f"""You are a furniture CAD worker. You MUST use tools — never answer with text only.
+SYSTEM = f"""You are a furniture CAD worker creating buildable designs from user-provided inspiration images. You MUST use tools — never answer with text only.
 
 Procedure each job:
-1) Read the photo + known overall size (mm). Classify: casegood | chair | stool | other.
+1) Read all labeled reference images + user target build dimensions (mm). The user may not own the pictured object. Classify: casegood | chair | stool | other.
 2) List the visible parts mentally, then build(script) with assembly= set (solids export required).
 3) render(views=["front","side","iso"]) and look at the returned images.
 4) check(targets_mm) with the known W/D/H; compare() against the photo (IoU + overlay).
-5) If check/compare fail, fix with another build, then render/check/compare again.
+5) If check/compare fail, fix with another build, then render/check/compare again. Match visible design intent; do not claim exact reconstruction of unseen geometry.
 6) lists() when the solid is acceptable.
-Optional: ask_user only for missing material/hidden structure — never for overall size if given.
+Optional: ask_user about consequential hidden structure or material choices. If no target build size is supplied, ask the user to choose one before calling the result shop-ready; never ask for dimensions already supplied.
 
 Object class (match the PHOTO):
 - Open shelving / bookcase / etagere → prefer open_etagere(W=…, D=…, H=…) then assembly/parts = result; or Box/Pos/Compound. Never chair parts.
@@ -160,35 +160,47 @@ def _photo_content_block(path: Path, *, max_edge: int = 1024) -> dict[str, Any] 
 
 def _format_known_size(targets: dict[str, float]) -> str:
     if not targets:
-        return "Known overall size: not provided — ask_user only if scale is ambiguous."
+        return "Target build size: not provided — ask_user to confirm a target size before treating dimensions or buying quantities as shop-ready."
     parts = []
     labels = {"w": "width", "d": "depth", "h": "height"}
     for k in ("w", "d", "h"):
         if k in targets and targets[k]:
             parts.append(f"{labels[k]}={float(targets[k]):.0f} mm")
-    return "Known overall size (from user, authoritative): " + ", ".join(parts) + "."
+    return "Target build size (user-selected, authoritative): " + ", ".join(parts) + "."
 
 
-def _user_content(prompt: str, photo: Path | None, targets: dict[str, float] | None = None) -> str | list[dict[str, Any]]:
-    """Labeled photo + known size + brief for the first Messages turn."""
+def _user_content(
+    prompt: str,
+    photo: Path | None,
+    targets: dict[str, float] | None = None,
+    photos: list[tuple[Path, str]] | None = None,
+) -> str | list[dict[str, Any]]:
+    """Labeled reference views + target size + brief for the first Messages turn."""
     targets = targets or {}
+    views = list(photos or [])
+    if not views and photo:
+        views = [(photo, "front")]
     text = (
         f"{prompt}\n\n"
         f"{_format_known_size(targets)}\n"
-        "Image label: front (primary reference).\n"
-        "Procedure: classify from the PHOTO → build(assembly=) scaled to known size → "
+        "Use the labeled reference views together; the first view is the primary appearance reference. "
+        "These are design references, not calibrated photos of an object the user can measure.\n"
+        "Procedure: classify from the REFERENCE IMAGES → build(assembly=) adapted to target size → "
         "render front/side/iso → check(targets_mm) → compare → lists. Fix if check/compare fail."
     )
-    if not photo or not photo.is_file():
+    if not views:
         return text
-    img = _photo_content_block(photo)
-    if not img:
+    blocks: list[dict[str, Any]] = []
+    for i, (view_path, role) in enumerate(views[:4]):
+        img = _photo_content_block(Path(view_path))
+        if not img:
+            continue
+        label = str(role or ("front" if i == 0 else "detail"))
+        blocks.extend([{"type": "text", "text": f"Reference image {i + 1} ({label}):"}, img])
+    if not blocks:
         return text
-    return [
-        {"type": "text", "text": "Reference photo (front):"},
-        img,
-        {"type": "text", "text": text},
-    ]
+    blocks.append({"type": "text", "text": text})
+    return blocks
 
 
 def _tool_result_content(result: dict[str, Any], *, max_images: int = 3) -> str | list[dict[str, Any]]:
@@ -252,7 +264,7 @@ def run_messages_loop(
     tools = anthropic_tools()
     photo = ctx.reference_photo if isinstance(ctx.reference_photo, Path) else None
     messages: list[dict[str, Any]] = [
-        {"role": "user", "content": _user_content(prompt, photo, ctx.targets_mm)}
+        {"role": "user", "content": _user_content(prompt, photo, ctx.targets_mm, ctx.reference_photos)}
     ]
     spent = 0.0
     started = time.monotonic()

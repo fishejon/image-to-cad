@@ -1,6 +1,6 @@
 """Minimal job HTTP API for local worker / Vercel relay.
 
-POST /jobs                 {prompt, photo?, photo_b64?, model?, mode?, domain?, run?, async?}
+POST /jobs                 {prompt, photo?, photo_b64?, photos?:[{role,data_url}], model?, mode?, domain?, run?, async?}
 GET  /jobs
 GET  /jobs/:id
 GET  /jobs/:id/artifacts
@@ -170,6 +170,37 @@ def _decode_photo_b64(raw: str) -> bytes:
 
 def _save_photo(work: Path, body: dict[str, Any]) -> str | None:
     work.mkdir(parents=True, exist_ok=True)
+    supplied = body.get("photos")
+    if isinstance(supplied, list) and supplied:
+        if len(supplied) > 4:
+            raise ValueError("at most four reference images are allowed")
+        roles = {"front", "side", "rear", "detail"}
+        saved: list[dict[str, str]] = []
+        total = 0
+        for i, item in enumerate(supplied):
+            if isinstance(item, str):
+                raw, role = item, ("front" if i == 0 else "detail")
+            elif isinstance(item, dict):
+                raw = item.get("data_url") or item.get("photo_b64") or item.get("image") or ""
+                role = str(item.get("role") or ("front" if i == 0 else "detail")).lower()
+            else:
+                raise ValueError("each reference image must include image data")
+            if role not in roles:
+                raise ValueError(f"invalid reference image role: {role}")
+            if not raw:
+                raise ValueError("each reference image must include image data")
+            data = _decode_photo_b64(str(raw))
+            if not data or len(data) > 8_000_000:
+                raise ValueError("each reference image must be under 8 MB")
+            total += len(data)
+            if total > 16_000_000:
+                raise ValueError("reference images exceed the 16 MB total limit")
+            path = work / f"reference_{i + 1:02d}_{role}.jpg"
+            path.write_bytes(data)
+            saved.append({"path": str(path), "role": role})
+        primary = saved[0]["path"]
+        (work / "reference_photos.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+        return primary
     b64 = body.get("photo_b64") or body.get("photo_data_url")
     if b64:
         data = _decode_photo_b64(str(b64))
@@ -178,6 +209,9 @@ def _save_photo(work: Path, body: dict[str, Any]) -> str | None:
             raise ValueError("photo too large (max ~8MB)")
         path = work / "reference.jpg"
         path.write_bytes(data)
+        (work / "reference_photos.json").write_text(
+            json.dumps([{"path": str(path), "role": "front"}], indent=2) + "\n", encoding="utf-8"
+        )
         return str(path)
     photo = body.get("photo")
     return str(photo) if photo else None
@@ -208,6 +242,18 @@ def run_job(store: JobStore, job_id: str, *, mode: str | None = None) -> dict[st
         ctx = ToolContext(work_dir=work)
         if job.photo:
             ctx.reference_photo = Path(job.photo)
+        photos_meta = work / "reference_photos.json"
+        if photos_meta.is_file():
+            try:
+                raw_photos = json.loads(photos_meta.read_text(encoding="utf-8"))
+                ctx.reference_photos = [
+                    (Path(p["path"]), str(p.get("role") or "detail"))
+                    for p in raw_photos if isinstance(p, dict) and Path(p.get("path", "")).is_file()
+                ][:4]
+            except Exception:
+                ctx.reference_photos = []
+        if not ctx.reference_photos and ctx.reference_photo:
+            ctx.reference_photos = [(ctx.reference_photo, "front")]
         targets_path = work / "targets_mm.json"
         if targets_path.is_file():
             try:
