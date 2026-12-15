@@ -13,6 +13,7 @@ A design is one JSON object. The app, the AI, the checks, the exporter and the b
   "steps":      [ ... ],      // assembly sequence
   "kinematics": { ... },      // sliders for moving parts
   "parts":      [ ... ],      // required
+  "designBrief": { ... },     // optional Shop source/constraint manifest; does not imply geometry is linked to every input
   "guide":      [ ... ]       // optional hand-written build-guide pages
 }
 ```

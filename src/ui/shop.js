@@ -406,6 +406,33 @@
     return lines;
   };
 
+  Shop.buildDesignBrief = function () {
+    const st = Shop.state, o = st.designOptions || {};
+    const target = st.knownSize && !st.noSize ? {
+      w: Number(st.knownSize.wMm) || null,
+      d: Number(st.knownSize.dMm) || null,
+      h: Number(st.knownSize.hMm) || null
+    } : null;
+    return {
+      schema_version: 1,
+      source_images: (st.photos || []).slice(0, 4).map((p, i) => ({ index: i + 1, role: p.role || (i ? 'detail' : 'front') })),
+      target_build_mm: target,
+      material_request: st.materialsBrief || '',
+      reference_notes: st.referenceNotes || '',
+      construction: {
+        board_thickness_mm: Number(o.caseThicknessMm) || null,
+        top_overhang_mm: o.overhangLabel ? Number(o.overhangMm) : null,
+        drawers: o.drawers === '' || o.drawers == null ? null : Number(o.drawers),
+        shelves: o.shelves === '' || o.shelves == null ? null : Number(o.shelves),
+        open_bays: o.bays === '' || o.bays == null ? null : Number(o.bays),
+        leg_stance: o.legStance || 'reference',
+        edge_treatment: o.edgeProfile || 'reference'
+      },
+      reviewed_inventory: st.reviewInventory ? JSON.parse(JSON.stringify(st.reviewInventory)) : null,
+      assumptions: (st.assumptions || []).slice()
+    };
+  };
+
   Shop.createAndRunJob = async function () {
     const st = Shop.state;
     const photo = (st.photos[0] && st.photos[0].url) || null;
@@ -413,6 +440,7 @@
       prompt: Shop.buildPrompt(),
       photo_b64: photo,
       photos: st.photos.slice(0, 4).map(p => ({ role: p.role || 'detail', data_url: p.url })),
+      design_brief: Shop.buildDesignBrief(),
       domain: st.domain || 'woodworking',
       run: true,
       async: true
@@ -506,7 +534,7 @@
   Shop.loadJobProducts = async function (jobId) {
     const arts = Shop.state.artifacts || [];
     const names = arts.map(a => a.name || a);
-    let lists = null, parts = null;
+    let lists = null, parts = null, designBrief = null;
     if (names.indexOf('lists.json') >= 0) {
       try { lists = await Shop.fetchArtifactJson(jobId, 'lists.json'); } catch (e) { /* optional */ }
     }
@@ -514,9 +542,12 @@
     if (partsName) {
       try { parts = await Shop.fetchArtifactJson(jobId, partsName); } catch (e) { /* optional */ }
     }
+    if (names.indexOf('design_brief.json') >= 0) {
+      try { designBrief = await Shop.fetchArtifactJson(jobId, 'design_brief.json'); } catch (e) { /* optional */ }
+    }
     Shop.state.lists = lists;
     Shop.state.parts = parts;
-    return { lists, parts, artifacts: arts };
+    return { lists, parts, designBrief, artifacts: arts };
   };
 
   /** Convert worker PartRecords into a simple solid-box SPEC for the browser viewer. */
@@ -554,6 +585,7 @@
       description: meta.description || 'Built by shop-grade worker from photo. Box preview of blanks — download STEP/STL from Ship for exact solids.',
       assumptions: Shop.state.assumptions || [],
       reviewedSourceInventory: Shop.state.reviewInventory ? JSON.parse(JSON.stringify(Shop.state.reviewInventory)) : null,
+      designBrief: meta.designBrief || null,
       params: {},
       groups: [{ id: 'case', name: 'Parts' }],
       steps: [{ title: 'Worker assembly', parts: parts.map(p => p.id) }],

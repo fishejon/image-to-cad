@@ -413,6 +413,17 @@ def make_handler(store: JobStore):
                 prompt = str(body.get("prompt") or "").strip()
                 if not prompt:
                     return _json(self, 400, {"error": "prompt required"})
+                design_brief = body.get("design_brief")
+                brief_text = None
+                if isinstance(design_brief, dict):
+                    brief_text = json.dumps(design_brief, ensure_ascii=False, indent=2)
+                    if len(brief_text.encode("utf-8")) > 128_000:
+                        return _json(self, 413, {"error": "design brief is too large"})
+                    prompt += (
+                        "\n\nSTRUCTURED BUILD BRIEF (versioned user inputs; honor explicit values, "
+                        "treat null values as unspecified, and treat visual boxes as pointers rather than dimensions):\n"
+                        + brief_text
+                    )
                 work = Path(
                     body.get("work_dir")
                     or (store.root / "work" / ("w_" + str(int(time.time() * 1000))))
@@ -424,6 +435,8 @@ def make_handler(store: JobStore):
                 domain = body.get("domain")
                 if domain:
                     (work / "domain.txt").write_text(str(domain), encoding="utf-8")
+                if brief_text is not None:
+                    (work / "design_brief.json").write_text(brief_text + "\n", encoding="utf-8")
                 known = body.get("known_mm") or body.get("targets_mm")
                 if isinstance(known, dict) and known:
                     targets = {

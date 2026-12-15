@@ -44,6 +44,7 @@
 - [x] Make overlay regions selectable and link each selection to its editable inventory row — `src/ui/shop.js`, `src/ui/app.js`, `src/ui/style.css`. Code path implemented; browser verification remains.
 - [x] Collect board thickness, top overhang, drawer/shelf/bay counts, leg stance, and edge treatment; validate them and pass them as explicit generation constraints — `src/ui/shop.js`, `src/ui/app.js`. Constraints also inform the initial image read and appear in the review brief; browser verification remains.
 - [ ] Wire accepted construction choices and overall dimensions to editable parametric model parameters — `src/core/spec.js`, worker IR/construct path.
+- [x] Define a versioned structured build brief shared between intake, worker, and saved browser design — `src/ui/shop.js`, worker jobs API, `docs/SPEC.md`. The brief preserves the user inputs beside worker artifacts; solids are not yet rebuilt from browser parameter edits.
 - [x] Record and edit source/confidence for image-read parts; preserve the reviewed inventory with the exported browser design — `src/ai/vision.js`, `src/ui/shop.js`, `src/ui/app.js`. Confidence describes certainty in the visual interpretation, not measurement accuracy; browser verification remains.
 - [ ] Carry provenance and confidence onto actual worker geometry, assumptions, and shop lists (user target, image-visible, inferred, defaulted) — worker schemas and artifact pipeline.
 - [ ] Ask only about consequential unknowns (e.g. back construction, drawer slides, joinery); let the user accept a labeled default — worker `ask_user`, review UI.
@@ -69,6 +70,7 @@
 - [ ] Run blind reviews with woodworkers, fix the highest-impact failures, and require no regressions before widening furniture scope.
 - [ ] Make the browser app and worker use one clearly named product path; retain Classic as a labeled fallback only if its output contract is explicit — README, UI, deployment docs.
 - [ ] Verify worker limits, image-size handling, privacy messaging, saved/resumed jobs, and export behavior before a private beta.
+- [x] Add a first-visit “What’s new” guide for the reference-to-build workflow and a toolbar button to reopen it — `src/ui/app.js`, `index.html`.
 
 ## MVP acceptance gate
 
@@ -86,8 +88,8 @@
 - Incorrect lists can waste material. Keep purchase outputs provisional until dimensions, material, stock rules, and model geometry are confirmed.
 - Changes in this plan are reversible UI and worker-contract changes. Preserve compatibility with existing single-photo jobs while adding multi-image fields.
 
-## Execution status — 2026-12-13
+## Execution status — 2026-12-14
 
 Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts, source, confidence, and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. Reviewed source inventory is kept with the browser design export. The intake also collects and validates board thickness, overhang, layout counts, leg stance, and edge treatment, then passes them into the image read and generation prompt. README and older physical-photo plans now point to this roadmap.
 
-Automated and browser verification have not been run. The browser preview still uses stock-blank boxes and does not parametrize the worker's STEP solids. Next implementation step: establish a shared parametric model/artifact contract between worker output and browser edits, then verify the complete intake → inspect → correction → worker → review → lists path.
+Automated and browser verification have not been run. The browser preview still uses stock-blank boxes and does not parametrize the worker's STEP solids. A versioned design brief now travels with jobs and is retained in the saved design; the next step is to extend that contract with declared worker parameters and a safe rebuild path, then verify the complete intake → inspect → correction → worker → review → lists path.

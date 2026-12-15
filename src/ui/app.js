@@ -9,6 +9,8 @@ const inch = v => CAD.fmtInch(v), thick = v => CAD.fmtThick(v), inch3 = a => CAD
 const outVal = (v, unit) => (!unit || unit === 'mm' || unit === 'in' || unit === '"') ? inch(v) : (v + (unit ? ' ' + unit : ''));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const gname = id => (CAD.GROUPS.find(g => g.id === id) || { name: id }).name;
+const WHATS_NEW_REVISION = '2026-12-14';
+const WHATS_NEW_KEY = 'image-to-cad.whats-new';
 const S = { M: null, spec: null, ov: {}, R: [], kin: {}, sel: new Set(), hiddenDef: new Set(), hiddenGrp: new Set(), iso: null, mode: 'real', exF: 0, stepCur: 0, stepping: false,
   sec: { on: false, axis: 'y', off: 0, inv: false }, edges: true, meas: { on: false, pts: [], objs: [] }, q: '', need: true, hov: null, collapsed: new Set(), mv: {},
   ex: { scale: 5, bed: [220, 220, 250], split: true }, lastErrors: [], lastWarnings: [], ai: { img: null, busy: false, log: [], abort: null, reasoning: '', inventory: null, refOpen: true }, examples: {}, nav: 'orbit', movePlane: 'xy', leftOn: true, rightOn: true,
@@ -958,7 +960,38 @@ function showCut() {
   });
   $('#modal').style.display = 'block'; $('#mcsv').onclick = () => deliver('cut_list', [{ name: safe(S.M.meta.name) + '_cut_list.csv', data: cutCSV() }]);
 }
+function hasSeenWhatsNew() {
+  try { return localStorage.getItem(WHATS_NEW_KEY) === WHATS_NEW_REVISION; }
+  catch (e) { return !!S.whatsNewSeen; }
+}
+function showWhatsNew() {
+  $('#mtitle').textContent = 'What’s new in Image → CAD';
+  $('#mextra').textContent = 'December 2026';
+  $('#mcsv').style.display = 'none';
+  $('#mbody').innerHTML = `<div class="whatsNew">
+    <p class="whatsNewLead">Start with an online inspiration image, then adapt it for your own shop.</p>
+    <article><b>Bring reference views</b><span>Upload up to four labeled images. You don’t need access to the pictured object.</span></article>
+    <article><b>Set your build</b><span>Enter the size you want, materials, board thickness, layout counts, leg stance, and edge treatment.</span></article>
+    <article><b>Review the image read</b><span>Correct visible parts and counts. Evidence and confidence show what the image supports and what the model inferred. Image boxes are visual pointers, not measurements.</span></article>
+    <article><b>Check the shop outputs</b><span>Review the generated cut and buying lists before building. The browser preview still uses approximate blank boxes; it is not linked to the worker’s STEP solids yet.</span></article>
+    <p class="whatsNewFoot">You can reopen this guide any time with the <b>NEW</b> button in the top toolbar.</p>
+  </div>`;
+  $('#mclose').textContent = 'Got it';
+  $('#mclose').onclick = () => {
+    try { localStorage.setItem(WHATS_NEW_KEY, WHATS_NEW_REVISION); } catch (e) { S.whatsNewSeen = true; }
+    S.whatsNewSeen = true;
+    $('#modal').style.display = 'none';
+    $('#mcsv').style.display = '';
+    $('#mclose').textContent = 'Close';
+    $('#mclose').onclick = () => { $('#modal').style.display = 'none'; };
+  };
+  $('#modal').setAttribute('role', 'dialog');
+  $('#modal').setAttribute('aria-modal', 'true');
+  $('#modal').style.display = 'block';
+  $('#mclose').focus();
+}
 $('#mclose').onclick = () => $('#modal').style.display = 'none';
+$('#bWhatsNew').onclick = showWhatsNew;
 
 /* ---------------- review ---------------- */
 function renderReview() {
@@ -1320,7 +1353,7 @@ async function adoptShopJobSuccess(job) {
   renderAI();
   const products = await CAD.shop.loadJobProducts(job.id);
   if (products.parts) {
-    const spec = CAD.shop.partsToSpec(products.parts, { name: (S.docs[S.docId] && S.docs[S.docId].name) || 'Shop build' });
+    const spec = CAD.shop.partsToSpec(products.parts, { name: (S.docs[S.docId] && S.docs[S.docId].name) || 'Shop build', designBrief: products.designBrief });
     persistActive();
     const id = addDoc(spec, { name: spec.name });
     openDoc(id);
@@ -2144,13 +2177,16 @@ function boot() {
     }
     if (CAD.makeGuide) window.__guide = CAD.makeGuide({ T, S, CAD, renderer, scene, camera, getMat, geomOf, TEX, toast, deliver, safe });
     await resumeShopJobIfAny();
-    lb.style.width = '100%'; setTimeout(() => { $('#loading').style.display = 'none'; S.need = true; }, 150);
+    lb.style.width = '100%'; setTimeout(() => {
+      $('#loading').style.display = 'none'; S.need = true;
+      if (!hasSeenWhatsNew()) showWhatsNew();
+    }, 150);
   }, 30);
 }
 $('#bGuide').onclick = () => window.__guide && window.__guide.open();
 $('#bWsExport').onclick = () => exportWorkspace();
 $('#bWsImport').onclick = () => $('#wsFile').click();
 $('#wsFile').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; importWorkspaceFile(f); };
-window.__cad = { S, T, CAD, loadSpec, loadExample, newDesign, duplicateDesign, renameDesign, deleteDesign, openDoc, viewTo, viewNow, fitView, undo, redo, applyMotion, applySection, setSel, selectDef, exportSelected, exportAll, exportAssembly, exportPlates, exportGroup, runChecks, gotoStep, showAll, camera, controls, renderer, scene, root, sceneBox, updateVisuals, showCut, setTab, deliver, runAI, setImage, aiLog, syncRefPane, silhouetteIoU, exportWorkspace, importWorkspaceFile };
+window.__cad = { S, T, CAD, loadSpec, loadExample, newDesign, duplicateDesign, renameDesign, deleteDesign, openDoc, viewTo, viewNow, fitView, undo, redo, applyMotion, applySection, setSel, selectDef, exportSelected, exportAll, exportAssembly, exportPlates, exportGroup, runChecks, gotoStep, showAll, camera, controls, renderer, scene, root, sceneBox, updateVisuals, showCut, showWhatsNew, setTab, deliver, runAI, setImage, aiLog, syncRefPane, silhouetteIoU, exportWorkspace, importWorkspaceFile };
 boot();
 })();
