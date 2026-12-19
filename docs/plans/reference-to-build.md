@@ -28,14 +28,18 @@
 6. Confirm construction choices, then produce dimensioned drawings, a cut list, and a stock/buying plan.
 7. Save the design and export its spec, geometry, drawings, and lists.
 
-### Optional phone capture flow
+### Optional phone scan flow
 
-1. Open the hosted HTTPS site on a phone and start a new design.
-2. Capture up to four labeled views (front, side, rear, detail) of an accessible piece, or select existing photos. Keep the online inspiration image path available for objects the user cannot access.
-3. Review the images and the same editable visual read-back used by the reference-image workflow.
-4. Enter intended build dimensions and construction choices. Do not infer real-world scale from photos without a known reference measurement.
-5. Generate the same provisional design and shop outputs as the existing flow; clearly state that photos do not produce a measured 3D scan.
-6. Later, add a separate saved scan library with local session names, thumbnails, and re-open/delete actions. Saved sessions should remain local to the browser unless sync is deliberately added.
+1. Open the hosted HTTPS site on a phone and start a new scan session. Keep internet-image references as a separate way to start a design when the pictured piece is inaccessible.
+2. Guide the user to record overlapping photos or a video while walking around a stationary object. Ask for a known measurement (or a scale target visible in the photos) before presenting dimensions in real units. A normal mobile browser provides camera access but does not provide a dependable, cross-phone LiDAR object-scanning API.
+3. Mask the object in each view and reject frames with blur, poor coverage, or too little overlap. Preserve original images so the capture can be reprocessed.
+4. Run structure-from-motion and multi-view stereo on a background worker; return a textured scan mesh, point cloud, camera poses, scale, and capture-quality report. Treat the mesh as an observed surface, not a woodworking parts model.
+5. Clean the scan: remove masked background and isolated components, align gravity, crop the floor, close only appropriate small holes, and let the user inspect/trim the result in a 3D viewer.
+6. Reconstruct CAD from the mesh: identify boards, panels, legs, rails, drawers, and hardware; fit simple manufacturable surfaces and solids; preserve complex carved areas as scan references or flagged blanks. Have the user confirm the part inventory and critical dimensions.
+7. Generate the cut list only from the reviewed parametric CAD parts and their stock rules. Keep scan measurements, inferred dimensions, user-confirmed dimensions, and allowances visibly distinct.
+8. Save named scan sessions with images, masks, mesh, scale source, quality report, and linked CAD design. Keep internet-image designs and scan-derived designs in the same project library.
+
+For a first web MVP, use guided multi-view photo capture and server-side photogrammetry. Consider LiDAR/device-native capture or an external scanner integration only if real-phone trials show photogrammetry misses the dimensional targets. This avoids an app-store release, but reconstruction still needs compute/storage and may have operating costs.
 
 ## Tasks
 
@@ -110,8 +114,13 @@ Automated and browser verification have not been run. The browser preview still 
 - [x] Let each capture be labeled front, side, rear, or detail before it is added to the image read — `src/ui/shop.js`, `src/ui/app.js`.
 - [x] Add mobile-friendly install metadata and a first-use explanation for the hosted web app — `index.html`, `manifest.webmanifest`, `app-icon.svg`, `src/ui/app.js`.
 - [x] State that the camera choice can vary by browser and that photos inform interpretation but do not create measured 3D geometry — `src/ui/shop.js`, `src/ui/app.js`.
-- [ ] Add a dedicated saved scan library with local persistence, named sessions, thumbnails, and reopen/delete actions.
-- [ ] Add a guided capture checklist and optional known-scale reference workflow; only use scale when the user supplies a reliable known dimension.
-- [ ] Verify camera capture and Add to Home Screen on current iPhone Safari and Android Chrome over the deployed HTTPS site.
+- [ ] Add a dedicated saved scan library with named sessions, thumbnails, re-open/delete actions, and persistent scan artifacts.
+- [ ] Replace the four-photo-only capture for scan sessions with a guided video/photo capture UI, overlap/coverage feedback, blur checks, and a scale reference flow.
+- [ ] Add an asynchronous photogrammetry worker pipeline (camera poses → dense point cloud → textured mesh) with per-job progress, cancellation, retry, and scan quality reporting.
+- [ ] Add foreground masks and mesh cleanup tools (crop plane, remove isolated noise, orient to gravity, inspect holes) while retaining the source capture for reprocessing.
+- [ ] Build mesh-to-CAD reconstruction for the initial furniture scope: propose panel/board parts and simple profiles, fit parametric solids, and require review of inventory and critical dimensions.
+- [ ] Produce cut and buying lists only from reviewed CAD solids; track known, scan-derived, inferred, and user-confirmed dimensions separately.
+- [ ] Benchmark scans against real furniture with independently measured dimensions and set an explicit acceptable tolerance before presenting lists as build-ready.
+- [ ] Verify guided capture and Home Screen launch on current iPhone Safari and Android Chrome over the deployed HTTPS site.
 
-This is an installable mobile web experience, not a native iOS/Android application. A paid mobile developer account and app-store release are not part of this approach. The capture attribute is a browser hint, so photo-library/camera presentation varies by device. No native account is needed to visit the hosted site or add it to a phone Home Screen.
+This is an installable mobile web experience, not a native iOS/Android application. A paid mobile developer account and app-store release are not part of the web-first approach. Basic live camera access is available through browser APIs over HTTPS, but depth sensing has limited availability and must not be assumed to work on iPhone Safari. The current capture control is only a camera/photo-picker shortcut; it does not yet produce a scan. No scan or cut list should be described as dimensionally reliable until it has a scale source, reviewed CAD reconstruction, and passed the furniture measurement benchmark.
