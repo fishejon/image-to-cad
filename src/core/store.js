@@ -7,8 +7,9 @@ Store.LS_KEY = 'image-to-cad.workspace';
 Store.LS_FEEDBACK = 'image-to-cad.feedback';
 Store.LS_EXAMPLES = 'image-to-cad.examples';
 Store.DB_NAME = 'image-to-cad';
-Store.DB_VER = 2;
+Store.DB_VER = 3;
 Store.STORE = 'meta';
+Store.SCAN_STORE = 'scan_sessions';
 Store.RECORD = 'workspace';
 Store.FEEDBACK = 'feedback';
 Store.EXAMPLES = 'examples';
@@ -34,6 +35,7 @@ function openDB() {
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(Store.STORE)) db.createObjectStore(Store.STORE);
+      if (!db.objectStoreNames.contains(Store.SCAN_STORE)) db.createObjectStore(Store.SCAN_STORE, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('indexedDB open failed'));
@@ -56,6 +58,28 @@ function idbSet(key, data) {
     tx.onerror = () => { db.close(); reject(tx.error); };
   }));
 }
+
+function idbScanRequest(mode, action, value) {
+  return openDB().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(Store.SCAN_STORE, mode);
+    const store = tx.objectStore(Store.SCAN_STORE);
+    const req = action === 'put' ? store.put(value) : action === 'delete' ? store.delete(value) : store.getAll();
+    req.onsuccess = () => { if (action !== 'put' && action !== 'delete') resolve(req.result || []); };
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(tx.error || req.error); };
+  }));
+}
+
+Store.scanList = async function () {
+  const rows = await idbScanRequest('readonly', 'get');
+  return Array.isArray(rows) ? rows.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)) : [];
+};
+Store.scanSave = async function (session) {
+  if (!session || !session.id) throw new Error('scan session needs an id');
+  await idbScanRequest('readwrite', 'put', session);
+  return session;
+};
+Store.scanDelete = function (id) { return idbScanRequest('readwrite', 'delete', id); };
 
 Store.normalize = function (data) {
   if (!data || typeof data !== 'object') return null;

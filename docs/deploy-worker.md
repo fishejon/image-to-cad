@@ -13,6 +13,12 @@ Browser  →  Vercel /api/jobs  →  Fly worker :8787
 
 Leave **Advanced → Worker URL empty** in production so the browser never sees the worker token. Local Docker can still use Worker URL `http://127.0.0.1:8787` (no token, or matching token).
 
+### Phone scan jobs
+
+The worker image installs the `scan` extra (`pycolmap`, Open3D, and rembg CPU). Phone captures are sent as small batches to `/jobs/:id/frames`; `/jobs/:id/run` processes them asynchronously. The current CPU scan path produces a masked sparse SfM point cloud and a Poisson preview mesh. It does not run dense multi-view stereo and its mesh is not a measured cut-list source. A failed foreground-mask model download falls back to unmasked frames and is recorded in `scan_report.json`.
+
+The browser accesses the worker through the existing Vercel relay, so production still requires `WORKER_JOBS_URL` and matching `WORKER_JOBS_TOKEN` settings. The phone UI needs HTTPS or localhost for camera permission. Rebuild and redeploy the worker image after updating its scan dependencies; a static Vercel deploy alone does not update the worker.
+
 ## 1. Install Fly CLI and log in
 
 ```bash

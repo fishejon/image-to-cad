@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from io import BytesIO
 import json
 import mimetypes
 import os
@@ -153,7 +154,7 @@ def _job_public(job) -> dict[str, Any]:
     arts = []
     if work.is_dir():
         for p in sorted(work.rglob("*")):
-            if p.is_file() and p.suffix.lower() in {".stl", ".step", ".stp", ".json", ".py", ".jpg", ".jpeg", ".png"}:
+            if p.is_file() and p.suffix.lower() in {".stl", ".step", ".stp", ".json", ".py", ".jpg", ".jpeg", ".png", ".ply", ".obj", ".mtl", ".glb"}:
                 rel = str(p.relative_to(work)).replace("\\", "/")
                 if "/" not in rel:  # top-level only for listing
                     arts.append({"name": rel, "bytes": p.stat().st_size})
@@ -166,6 +167,42 @@ def _decode_photo_b64(raw: str) -> bytes:
     if "," in s and s.lower().startswith("data:"):
         s = s.split(",", 1)[1]
     return base64.b64decode(s)
+
+
+def _save_scan_frames(work: Path, body: dict[str, Any]) -> int:
+    """Save one small batch of camera JPEGs into an existing scan job."""
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames or len(frames) > 4:
+        raise ValueError("upload between one and four frames per request")
+    image_dir = work / "scan" / "images"
+    image_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError("Pillow is required to validate scan frames") from exc
+    for item in frames:
+        if not isinstance(item, dict):
+            raise ValueError("each frame needs an index and image data")
+        index = int(item.get("index") or 0)
+        if index < 1 or index > 48:
+            raise ValueError("frame index must be between 1 and 48")
+        raw = str(item.get("data_url") or item.get("image") or "")
+        data = _decode_photo_b64(raw)
+        if not data or len(data) > 900_000:
+            raise ValueError("each scan frame must be under 900 KB")
+        target = image_dir / f"frame_{index:04d}.jpg"
+        if target.exists():
+            continue  # idempotent retry after a lost client response
+        try:
+            with Image.open(BytesIO(data)) as image:
+                if image.width < 480 or image.height < 360:
+                    raise ValueError("scan frames must be at least 480 × 360 pixels")
+                image.convert("RGB").save(target, format="JPEG", quality=90, optimize=True)
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError("scan frame is not a valid image") from exc
+    return len(list(image_dir.glob("frame_*.jpg")))
 
 
 def _save_photo(work: Path, body: dict[str, Any]) -> str | None:
@@ -269,41 +306,57 @@ def run_job(store: JobStore, job_id: str, *, mode: str | None = None) -> dict[st
                 if pid in (job.prompt or "") or (mode == "freeze" and job.prompt.strip() == pid):
                     piece = pid
                     break
-            if mode in ("freeze", "oracle") or (job.prompt.strip() in FREEZE_PIECES):
-                piece = job.prompt.strip() if job.prompt.strip() in FREEZE_PIECES else piece
-            if mode in ("pipeline", "pipeline_vision", "ir"):
-                from furniture_cad.pipeline import run_pipeline
+            if job.task == "scan":
+                from furniture_cad.scan import reconstruct_scan
 
-                known = dict(ctx.targets_mm or {})
-                summary = run_pipeline(
-                    work_dir=work,
-                    photo=ctx.reference_photo,
-                    known_mm=known or None,
-                    class_hint="casegood.console",
-                    use_vision=True if mode == "pipeline_vision" else None,
+                def update_scan_progress(value: float, status: str) -> None:
+                    job.progress = value
+                    job.status_text = status
+                    store.save(job)
+
+                summary = reconstruct_scan(
+                    work,
+                    scale_mm=float(job.meta.get("scale_mm") or 0),
+                    scale_span=str(job.meta.get("scale_span") or "longest"),
+                    scale_dimension=str(job.meta.get("scale_dimension") or "w"),
+                    progress=update_scan_progress,
                 )
-            elif piece:
-                results = run_tool_script(ctx, freeze_tool_calls(piece))
-                summary = {
-                    "mode": "oracle",
-                    "piece": piece,
-                    "results": results,
-                    "parts_count": len(ctx.parts),
-                    "last_build": ctx.last_build,
-                    "last_plan_totals": (ctx.last_plan or {}).get("totals"),
-                    "ok": all(r["result"].get("ok") for r in results)
-                    and bool(ctx.last_build and ctx.last_build.get("exported")),
-                }
             else:
-                lim = resolve_limits()
-                from furniture_cad.tools.loop import DEFAULT_MODEL
+                if mode in ("freeze", "oracle") or (job.prompt.strip() in FREEZE_PIECES):
+                    piece = job.prompt.strip() if job.prompt.strip() in FREEZE_PIECES else piece
+                if mode in ("pipeline", "pipeline_vision", "ir"):
+                    from furniture_cad.pipeline import run_pipeline
 
-                # Prefer cheaper model for repair-ish prompts when configured
-                model = job.model
-                if not model:
-                    repair = __import__("os").environ.get("FURNITURE_CAD_REPAIR_MODEL")
-                    model = repair or DEFAULT_MODEL
-                summary = run_messages_loop(ctx, prompt=job.prompt, limits=lim, model=model)
+                    known = dict(ctx.targets_mm or {})
+                    summary = run_pipeline(
+                        work_dir=work,
+                        photo=ctx.reference_photo,
+                        known_mm=known or None,
+                        class_hint="casegood.console",
+                        use_vision=True if mode == "pipeline_vision" else None,
+                    )
+                elif piece:
+                    results = run_tool_script(ctx, freeze_tool_calls(piece))
+                    summary = {
+                        "mode": "oracle",
+                        "piece": piece,
+                        "results": results,
+                        "parts_count": len(ctx.parts),
+                        "last_build": ctx.last_build,
+                        "last_plan_totals": (ctx.last_plan or {}).get("totals"),
+                        "ok": all(r["result"].get("ok") for r in results)
+                        and bool(ctx.last_build and ctx.last_build.get("exported")),
+                    }
+                else:
+                    lim = resolve_limits()
+                    from furniture_cad.tools.loop import DEFAULT_MODEL
+
+                    # Prefer cheaper model for repair-ish prompts when configured
+                    model = job.model
+                    if not model:
+                        repair = __import__("os").environ.get("FURNITURE_CAD_REPAIR_MODEL")
+                        model = repair or DEFAULT_MODEL
+                    summary = run_messages_loop(ctx, prompt=job.prompt, limits=lim, model=model)
 
             job.log = list(ctx.log)
             job.rounds = int(summary.get("rounds") or len(ctx.log))
@@ -399,6 +452,8 @@ def make_handler(store: JobStore):
                 return _json(self, 401, {"error": "unauthorized"})
             path = urlparse(self.path).path.rstrip("/") or "/"
             length = int(self.headers.get("content-length") or 0)
+            if path.endswith("/frames") and length > 4_000_000:
+                return _json(self, 413, {"error": "scan frame batch exceeds 4 MB"})
             raw = self.rfile.read(length) if length else b"{}"
             try:
                 body = json.loads(raw.decode("utf-8") or "{}")
@@ -410,7 +465,22 @@ def make_handler(store: JobStore):
                     return _json(self, 429, {"error": "rate limit — try again shortly"})
                 if not _daily_spend_ok(0.0):
                     return _json(self, 402, {"error": "daily spend cap reached"})
-                prompt = str(body.get("prompt") or "").strip()
+                task = str(body.get("task") or "design").strip().lower()
+                if task not in {"design", "scan"}:
+                    return _json(self, 400, {"error": "task must be design or scan"})
+                scan_meta = body.get("scan") if task == "scan" and isinstance(body.get("scan"), dict) else {}
+                if task == "scan":
+                    try:
+                        scale_mm = float(scan_meta.get("scale_mm") or 0)
+                    except (TypeError, ValueError):
+                        scale_mm = 0
+                    if not 25 <= scale_mm <= 12000:
+                        return _json(self, 400, {"error": "scan.scale_mm must be between 25 and 12,000"})
+                    if scan_meta.get("scale_span") not in {"longest", "middle", "shortest"}:
+                        return _json(self, 400, {"error": "scan.scale_span must be longest, middle, or shortest"})
+                    if scan_meta.get("scale_dimension") not in {"w", "d", "h"}:
+                        return _json(self, 400, {"error": "scan.scale_dimension must be w, d, or h"})
+                prompt = str(body.get("prompt") or ("Reconstruct the captured phone scan" if task == "scan" else "")).strip()
                 if not prompt:
                     return _json(self, 400, {"error": "prompt required"})
                 design_brief = body.get("design_brief")
@@ -453,6 +523,8 @@ def make_handler(store: JobStore):
                     work_dir=work,
                     photo=photo,
                     model=body.get("model"),
+                    task=task,
+                    meta=scan_meta,
                 )
                 want_run = bool(body.get("run"))
                 async_run = body.get("async", True)
@@ -461,6 +533,24 @@ def make_handler(store: JobStore):
                         return _json(self, 201, start_job_async(store, job.id, mode=body.get("mode")))
                     return _json(self, 200, run_job(store, job.id, mode=body.get("mode")))
                 return _json(self, 201, _job_public(job))
+
+            # /jobs/:id/frames — small batches avoid serverless request-size limits.
+            m_frames = re.match(r"^/jobs/([^/]+)/frames$", path)
+            if m_frames:
+                job = store.get(m_frames.group(1))
+                if not job:
+                    return _json(self, 404, {"error": "not found"})
+                if job.task != "scan":
+                    return _json(self, 409, {"error": "frames can only be added to scan jobs"})
+                if job.status != "queued":
+                    return _json(self, 409, {"error": "scan frame upload is closed"})
+                try:
+                    count = _save_scan_frames(Path(job.work_dir), body)
+                except Exception as e:
+                    return _json(self, 400, {"error": f"scan frame: {e}"})
+                job.meta["frames_uploaded"] = count
+                store.save(job)
+                return _json(self, 200, {"ok": True, "job_id": job.id, "frames_uploaded": count})
 
             if path.startswith("/jobs/") and path.endswith("/run"):
                 job_id = path.split("/")[2]

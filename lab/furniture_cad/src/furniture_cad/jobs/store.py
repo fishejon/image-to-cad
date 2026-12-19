@@ -25,6 +25,10 @@ class Job:
     log: list[dict[str, Any]] = field(default_factory=list)
     spend_usd_approx: float = 0.0
     rounds: int = 0
+    task: str = "design"  # design | scan
+    meta: dict[str, Any] = field(default_factory=dict)
+    progress: float = 0.0
+    status_text: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -45,6 +49,10 @@ class Job:
             log=list(d.get("log") or []),
             spend_usd_approx=float(d.get("spend_usd_approx") or 0),
             rounds=int(d.get("rounds") or 0),
+            task=str(d.get("task") or "design"),
+            meta=dict(d.get("meta") or {}),
+            progress=float(d.get("progress") or 0.0),
+            status_text=str(d.get("status_text") or ""),
         )
 
 
@@ -57,7 +65,16 @@ class JobStore:
     def _path(self, job_id: str) -> Path:
         return self.root / "jobs" / f"{job_id}.json"
 
-    def create(self, *, prompt: str, work_dir: Path | str, photo: str | None = None, model: str | None = None) -> Job:
+    def create(
+        self,
+        *,
+        prompt: str,
+        work_dir: Path | str,
+        photo: str | None = None,
+        model: str | None = None,
+        task: str = "design",
+        meta: dict[str, Any] | None = None,
+    ) -> Job:
         now = time.time()
         job = Job(
             id="job_" + uuid.uuid4().hex[:12],
@@ -68,6 +85,8 @@ class JobStore:
             work_dir=str(work_dir),
             photo=photo,
             model=model,
+            task=task,
+            meta=dict(meta or {}),
         )
         self.save(job)
         return job

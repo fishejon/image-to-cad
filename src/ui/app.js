@@ -9,7 +9,7 @@ const inch = v => CAD.fmtInch(v), thick = v => CAD.fmtThick(v), inch3 = a => CAD
 const outVal = (v, unit) => (!unit || unit === 'mm' || unit === 'in' || unit === '"') ? inch(v) : (v + (unit ? ' ' + unit : ''));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const gname = id => (CAD.GROUPS.find(g => g.id === id) || { name: id }).name;
-const WHATS_NEW_REVISION = '2026-12-19';
+const WHATS_NEW_REVISION = '2026-12-19-scan';
 const WHATS_NEW_KEY = 'image-to-cad.whats-new';
 const S = { M: null, spec: null, ov: {}, R: [], kin: {}, sel: new Set(), hiddenDef: new Set(), hiddenGrp: new Set(), iso: null, mode: 'real', exF: 0, stepCur: 0, stepping: false,
   sec: { on: false, axis: 'y', off: 0, inv: false }, edges: true, meas: { on: false, pts: [], objs: [] }, q: '', need: true, hov: null, collapsed: new Set(), mv: {},
@@ -971,7 +971,7 @@ function showWhatsNew() {
   $('#mbody').innerHTML = `<div class="whatsNew">
     <p class="whatsNewLead">Start with an online inspiration image, then adapt it for your own shop.</p>
     <article><b>Bring reference views</b><span>Upload up to four labeled images. You don’t need access to the pictured object.</span></article>
-    <article><b>Capture a piece you can access</b><span>On your phone, use the camera button in the design intake for front, side, rear, and detail views. This is a mobile-friendly website; add it to your Home Screen from the browser if you want an app-like shortcut. Photos guide the design read, but don’t measure or reconstruct a 3D scan.</span></article>
+    <article><b>Start a guided phone scan</b><span>Capture overlapping low, middle, and high views, add one known measurement, and process a reviewable surface scan. The first CAD draft still needs part and dimension review before cutting.</span></article>
     <article><b>Set your build</b><span>Enter the size you want, materials, board thickness, layout counts, leg stance, and edge treatment.</span></article>
     <article><b>Review the image read</b><span>Correct visible parts and counts. Evidence and confidence show what the image supports and what the model inferred. Image boxes are visual pointers, not measurements.</span></article>
     <article><b>Check the shop outputs</b><span>Review the generated cut and buying lists before building. The browser preview still uses approximate blank boxes; it is not linked to the worker’s STEP solids yet.</span></article>
@@ -2064,6 +2064,97 @@ function setTab(t) {
   if (t === 'motion') renderMotion();
 }
 $$('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
+const mobileHome = $('#mobileHome');
+const mobileHomeMarkup = mobileHome ? mobileHome.innerHTML : '';
+let mobileRouteName = 'home';
+function mobileSetActive(route) {
+  $$('.mobileNav [data-mobile-nav]').forEach(b => {
+    const on = b.dataset.mobileNav === route;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+}
+function mobileShowEditor() {
+  document.body.classList.remove('mobile-home-open', 'mobile-scans-open', 'mobile-designs-open');
+  mobileSetActive('');
+  S.need = true;
+}
+function mobileDesignListHtml() {
+  const docs = Object.values(S.docs || {}).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!docs.length) return `<div class="mobileListEmpty"><div class="mobileEmptyIcon">▱</div><b>No designs yet</b><p>Your saved CAD designs will appear here.</p><button type="button" class="mobileListAction" data-mobile-action="reference">Design from an image</button></div>`;
+  return `<div class="mobileDesignList">${docs.map(d => `<button type="button" class="mobileDesignCard" data-open-doc="${esc(d.id)}"><b>${esc(d.name || 'Untitled design')}</b><span>${d.updated ? new Date(d.updated).toLocaleDateString() : 'Saved design'} →</span></button>`).join('')}</div>`;
+}
+async function mobileRenderRoute(route) {
+  mobileRouteName = route;
+  if (!mobileHome) return;
+  if (route === 'editor') return mobileShowEditor();
+  if (route === 'shop') {
+    mobileShowEditor();
+    if (!S.docId && Object.keys(S.docs || {}).length) openDoc(Object.keys(S.docs)[0]);
+    setTab('lists');
+    mobileSetActive('shop');
+    return;
+  }
+  document.body.classList.add('mobile-home-open');
+  document.body.classList.toggle('mobile-scans-open', route === 'scans');
+  document.body.classList.toggle('mobile-designs-open', route === 'designs');
+  mobileSetActive(route);
+  if (route === 'home') {
+    mobileHome.dataset.route = 'home';
+    mobileHome.innerHTML = mobileHomeMarkup;
+    const recent = $('#mobileRecentDesigns');
+    if (recent) {
+      const docs = Object.values(S.docs || {}).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 3);
+      recent.innerHTML = docs.length ? `<div class="mobileDesignList">${docs.map(d => `<button type="button" class="mobileDesignCard" data-open-doc="${esc(d.id)}"><b>${esc(d.name || 'Untitled design')}</b><span>Open →</span></button>`).join('')}</div>` : '<div class="mobileEmptyIcon" aria-hidden="true">▱</div><p>Your saved designs will show up here.</p>';
+    }
+    return;
+  }
+  if (route === 'scans') {
+    mobileHome.dataset.route = 'scans';
+    mobileHome.innerHTML = `<div class="mobileHomeScroll"><p class="mobileEyebrow">YOUR WORKSHOP LIBRARY</p><h1>Your <em>scans</em></h1><p class="mobileIntro">Phone captures and reconstructed surfaces saved on this device.</p><div id="mobileRouteList"></div></div>`;
+    const list = await CAD.mobileScan.listHtml(); if ($('#mobileRouteList')) $('#mobileRouteList').innerHTML = list;
+    return;
+  }
+  mobileHome.dataset.route = 'designs';
+  mobileHome.innerHTML = `<div class="mobileHomeScroll"><p class="mobileEyebrow">YOUR WORKSHOP LIBRARY</p><h1>Your <em>designs</em></h1><p class="mobileIntro">Open a saved model to review dimensions, parts, and shop lists.</p>${mobileDesignListHtml()}</div>`;
+}
+function startDesignFromScan(scan) {
+  const frames = scan && scan.frames || [];
+  const chosen = ['low', 'middle', 'high'].map(phase => frames.find(f => f.phase === phase)).filter(Boolean);
+  if (frames.length && chosen.length < 4) chosen.push(frames[Math.floor(frames.length * .72)] || frames[frames.length - 1]);
+  newDesign();
+  const st = CAD.shop.state;
+  st.photos = chosen.slice(0, 4).map((f, i) => ({ url: f.dataUrl, role: ['front', 'side', 'rear', 'detail'][i] }));
+  st.knownSize = scan.scaleDimension === 'w'
+    ? { wMm: scan.scaleMm, wLabel: `${scan.scaleValue} ${scan.scaleUnit}` }
+    : scan.scaleDimension === 'd'
+      ? { dMm: scan.scaleMm, dLabel: `${scan.scaleValue} ${scan.scaleUnit}` }
+      : { hMm: scan.scaleMm, hLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
+  st.noSize = false;
+  const report = scan.result || {};
+  st.referenceNotes = [
+    `Source: user-created phone photogrammetry scan “${scan.name}” (${frames.length} captured views).`,
+    `User scale reference: ${scan.scaleValue} ${scan.scaleUnit}, assigned to ${scan.scaleDimension === 'w' ? 'width' : scan.scaleDimension === 'd' ? 'depth' : 'height'}; its reconstructed span was the ${scan.scaleSpan} principal span.`,
+    report.approximate_bounds_mm ? `Approximate reconstructed spans: ${report.approximate_bounds_mm.map(n => Math.round(n) + ' mm').join(' × ')}.` : '',
+    'Use the scan views and scale as evidence. Confirm overall dimensions and hidden construction. This first CAD draft uses the selected source views and scan measurements; the mesh is not yet automatically segmented into woodworking parts.'
+  ].filter(Boolean).join('\n');
+  S.ai.img = st.photos[0] && st.photos[0].url || null;
+  S.aiPanel = 'create'; S.shopScreen = 'intake';
+  renderAI();
+  openAI('create');
+  mobileShowEditor();
+  toast('Scan views added — confirm dimensions before making the CAD draft');
+}
+if (CAD.mobileScan) CAD.mobileScan.init({ route: mobileShowEditor, use: startDesignFromScan });
+$$('.mobileNav [data-mobile-nav]').forEach(b => b.onclick = () => mobileRenderRoute(b.dataset.mobileNav));
+document.addEventListener('click', e => {
+  const action = e.target.closest('[data-mobile-action]')?.dataset.mobileAction;
+  if (action === 'start-capture') { if (CAD.mobileScan) CAD.mobileScan.open(); }
+  else if (action === 'reference') { mobileShowEditor(); newDesign(); }
+  const docButton = e.target.closest('[data-open-doc]');
+  if (docButton) { openDoc(docButton.dataset.openDoc); mobileShowEditor(); }
+});
+if (window.matchMedia && matchMedia('(max-width: 720px)').matches) mobileRenderRoute('home');
 applyNavMode();
 let exAnim = null;
 addEventListener('keydown', e => {
@@ -2188,6 +2279,7 @@ function boot() {
     }
     if (CAD.makeGuide) window.__guide = CAD.makeGuide({ T, S, CAD, renderer, scene, camera, getMat, geomOf, TEX, toast, deliver, safe });
     await resumeShopJobIfAny();
+    if (window.matchMedia && matchMedia('(max-width: 720px)').matches && mobileRouteName !== 'editor') await mobileRenderRoute(mobileRouteName);
     lb.style.width = '100%'; setTimeout(() => {
       $('#loading').style.display = 'none'; S.need = true;
       if (!hasSeenWhatsNew()) showWhatsNew();

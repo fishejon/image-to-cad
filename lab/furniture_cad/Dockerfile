@@ -21,7 +21,7 @@ COPY src ./src
 COPY contracts ./contracts
 COPY examples ./examples
 
-RUN pip install --no-cache-dir -e ".[worker]"
+RUN pip install --no-cache-dir -e ".[worker,scan]"
 
 ENV FURNITURE_CAD_MAX_ROUNDS=8 \
     FURNITURE_CAD_MAX_TOKENS=16000 \

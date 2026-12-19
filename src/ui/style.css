@@ -219,6 +219,7 @@ textarea,input[type=password],input[type=text],input[type=number],input[type=sea
 #guide[data-mode="all"] .pg{height:auto;max-height:none;min-height:420px;margin-bottom:12px}
 @media print{@page{size:A4 landscape;margin:0}html,body{overflow:visible;background:#fff}#app,#modal,#toast,header,footer{display:none!important}#guide{position:static;display:block!important;background:#fff}#guide .gh,#guide .gstep{display:none}#guide .gb{padding:0;display:block;overflow:visible}.pg{width:297mm;height:210mm;max-height:none;border-radius:0;page-break-after:always;border:none;box-sizing:border-box;margin:0;box-shadow:none}}
 .mob{display:none}
+.mobileBar,.mobileNav,.mobileHome{display:none}
 @media (max-width:1100px){
   main{grid-template-columns:1fr}
   aside{position:absolute;top:0;bottom:0;width:min(86vw,330px);z-index:20;box-shadow:var(--shadow);transform:translateX(-105%);transition:transform .2s}
@@ -299,17 +300,144 @@ body.lists-wide #right .tabs button[data-t="lists"]{font-weight:700}
 .shopImageOverlay rect{fill:color-mix(in srgb,var(--box-color) 18%,transparent);stroke:var(--box-color);stroke-width:5}
 .shopImageOverlay text{font-size:22px;font-weight:700;fill:#fff;paint-order:stroke;stroke:#0009;stroke-width:5px;stroke-linejoin:round}
 @media (max-width:720px){
-  #modal{padding:1vh 2vw}
-  #modal .mh{flex-wrap:wrap}
-  .whatsNew article{grid-template-columns:1fr;gap:3px;padding:10px 0}
-  .whatsNewLead{font-size:17px}
-  #aiBox{width:100vw}
-  .shopModes{font-size:13px}
-  .shopTargetSize{grid-template-columns:1fr}
+  :root{--mobile-paper:#f5f2ea;--mobile-ink:#202a25;--mobile-muted:#647068;--mobile-line:#dcd9cf;--mobile-green:#385a49;--mobile-soft:#e9eee8}
+  html,body{height:100%;height:100dvh;overflow:hidden}
+  body{background:var(--mobile-paper);color:var(--mobile-ink)}
+  #app{height:100%;height:100dvh;grid-template-rows:calc(58px + env(safe-area-inset-top,0px)) minmax(0,1fr) calc(66px + env(safe-area-inset-bottom,0px));overflow:hidden}
+  header{display:block;position:relative;z-index:35;min-height:0;height:calc(58px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 16px 0;background:var(--mobile-paper);border-bottom:1px solid var(--mobile-line)}
+  .mobileBar{height:58px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .mobileBrand{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:-.035em;font-weight:700;color:var(--mobile-ink)}
+  .mobileBrand i{font-style:normal;color:var(--mobile-muted);font-weight:400;margin:0 2px}
+  .mobileMark{width:27px;height:27px;border:1px solid var(--mobile-line);border-radius:8px;background:#fff;display:inline-flex;align-items:center;justify-content:center;color:var(--mobile-green);font-size:15px}
+  .mobileCaptureBtn{height:42px;padding:0 14px;border:0;border-radius:999px;background:var(--mobile-green);color:#fff;display:flex;align-items:center;gap:8px;font:600 14px/1 var(--font);cursor:pointer;box-shadow:0 2px 5px rgba(28,45,35,.16)}
+  .mobileCaptureBtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hleft,.hmid,.hright{display:none!important}
+  main{position:relative;display:block;min-height:0;overflow:hidden;background:#e9e9e5}
+  #vpwrap{position:absolute;inset:0;min-height:0;touch-action:none}
+  #cv{touch-action:none}
+  #left,#right{position:fixed;top:calc(58px + env(safe-area-inset-top,0px));bottom:calc(66px + env(safe-area-inset-bottom,0px));left:0;right:0;width:100vw;max-width:none;z-index:32;background:var(--mobile-paper);box-shadow:0 14px 32px rgba(20,30,25,.2);transform:translateY(105%);transition:transform .22s ease;overscroll-behavior:contain}
+  #left.open,#right.open{transform:translateY(0)}
+  #left{border:0}#right{border:0}
+  #edgeL,#edgeR,#bLeft,#bRight{display:none!important}
+  #refPane{left:12px;right:12px;bottom:18px;width:auto;max-height:40vh}
+  #refPane img{max-height:22vh}
+  footer{display:none!important}
+  .mobileNav{position:relative;z-index:36;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:calc(66px + env(safe-area-inset-bottom,0px));padding:5px 12px calc(5px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.97);border-top:1px solid var(--mobile-line);box-shadow:0 -5px 20px rgba(28,40,32,.05)}
+  .mobileNavItem{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;border-radius:10px;background:transparent;color:#778079;font:500 11px/1.15 var(--font);cursor:pointer;touch-action:manipulation}
+  .mobileNavItem svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+  .mobileNavItem.active{color:var(--mobile-green);font-weight:700}
+  .mobileNavItem.active svg{stroke-width:2}
+  .mobileNavItem:focus-visible,.mobileCaptureBtn:focus-visible{outline:3px solid #c59b5b;outline-offset:2px}
+  .mobileHome{position:fixed;z-index:30;inset:calc(58px + env(safe-area-inset-top,0px)) 0 calc(66px + env(safe-area-inset-bottom,0px));display:none;background:var(--mobile-paper);overflow:hidden}
+  body.mobile-home-open #mobileHome{display:flex}
+  body.mobile-home-open #app main{visibility:hidden}
+  .mobileHomeScroll{width:100%;max-width:620px;margin:0 auto;padding:30px 22px 36px;overflow:auto;overscroll-behavior:contain}
+  .mobileEyebrow{margin:0 0 12px;color:var(--mobile-green);font:600 10px/1.3 var(--font-mono);letter-spacing:.11em}
+  .mobileHome h1{margin:0;color:var(--mobile-ink);font-size:clamp(30px,8.7vw,42px);line-height:1.06;letter-spacing:-.045em;font-weight:600}
+  .mobileHome h1 em{font-style:normal;color:var(--mobile-green)}
+  .mobileIntro{max-width:380px;margin:13px 0 23px;color:var(--mobile-muted);font-size:15px;line-height:1.45}
+  .mobileHeroAction,.mobileSecondaryAction{width:100%;min-height:76px;display:flex;align-items:center;gap:13px;text-align:left;border:1px solid var(--mobile-line);border-radius:16px;padding:13px 14px;background:#fff;color:var(--mobile-ink);font:inherit;cursor:pointer;touch-action:manipulation}
+  .mobileHeroAction{min-height:86px;background:var(--mobile-green);color:#fff;border-color:var(--mobile-green);box-shadow:0 8px 20px rgba(42,75,56,.15)}
+  .mobileHeroAction>span:nth-child(2),.mobileSecondaryAction>span:nth-child(2){display:grid;gap:4px;flex:1;min-width:0}
+  .mobileHeroAction b,.mobileSecondaryAction b{font-size:15px;line-height:1.2}
+  .mobileHeroAction small,.mobileSecondaryAction small{font-size:12px;line-height:1.3;color:rgba(255,255,255,.78)}
+  .mobileSecondaryAction{margin-top:10px;background:rgba(255,255,255,.68)}
+  .mobileSecondaryAction small{color:var(--mobile-muted)}
+  .mobileHeroIcon,.mobileReferenceIcon{width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:12px;background:rgba(255,255,255,.14)}
+  .mobileHeroIcon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .mobileReferenceIcon{background:var(--mobile-soft);color:var(--mobile-green);font-size:22px}
+  .mobileArrow{font-size:22px;opacity:.8}
+  .mobileHomeSection{margin-top:30px}
+  .mobileSectionHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .mobileSectionHead h2{margin:0;font-size:16px;letter-spacing:-.02em}
+  .mobileSectionHead button{padding:7px 0;border:0;background:none;color:var(--mobile-green);font:600 13px var(--font);cursor:pointer}
+  .mobileRecentDesigns{min-height:98px;margin-top:11px;border:1px dashed #c9c9bc;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mobile-muted);background:rgba(255,255,255,.35)}
+  .mobileEmptyIcon{font-size:24px;line-height:1;color:#879289}
+  .mobileRecentDesigns p{margin:0;font-size:12px}
+  .mobileHonestyNote{margin:24px 2px 0;padding:12px 13px;border-left:2px solid #b68d54;background:rgba(255,255,255,.52);color:var(--mobile-muted);font-size:11px;line-height:1.45}
+  #aiBox{inset:0;width:100vw;border:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  #aiBox .aih{min-height:54px;padding:8px 14px}
+  #aiBox .aib{padding:12px 14px 22px;overscroll-behavior:contain}
+  #aiBox button,#aiBox select,#aiBox input:not([type=checkbox]),#aiBox textarea{min-height:44px}
+  #aiBox input[type=checkbox]{width:20px;height:20px}
+  #modal{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+  #modal .box{width:100vw;max-height:100%;border-radius:0}
+  #modal .mb{padding:12px 16px 24px}
+  .shopPhotoChip{width:82px}
+  .shopPhotoChip img{height:64px}
+  .shopTargetSize{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shopTargetSize input,.shopDesignGrid input,.shopDesignGrid select{min-height:44px;font-size:16px}
   .shopCaptureTools{grid-template-columns:1fr 1fr}
   .shopCaptureTools label{grid-column:1/-1}
   .shopCaptureTools button{grid-column:1/-1;width:100%}
   .shopDesignGrid{grid-template-columns:1fr}
+  .shopReadback table{min-width:640px}
+  .shopInventory{overscroll-behavior-x:contain}
+  .shopIntake .grid2{grid-template-columns:1fr}
+  .btn{min-height:42px}
+  input,select,textarea{font-size:16px}
+  #modal .mh{flex-wrap:wrap}
+  .whatsNew article{grid-template-columns:1fr;gap:3px;padding:10px 0}
+  .whatsNewLead{font-size:17px}
+  .shopModes{font-size:13px}
+}
+.scanFlow{display:none}
+@media(max-width:720px){
+  .scanFlow{position:fixed;z-index:110;inset:0;display:none;background:#f5f2ea;color:#202a25;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  body.scan-open .scanFlow{display:block}
+  body.scan-open #app,body.scan-open #mobileHome{visibility:hidden}
+  .scanScreen{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;background:#f5f2ea}
+  .scanHead{height:54px;flex:none;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #dcd9cf;font:600 10px/1.2 var(--font-mono);letter-spacing:.07em;color:#647068;text-align:center}
+  .scanHead .scanBack{width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#202a25;font:400 28px/1 var(--font);cursor:pointer}
+  .scanLiveDot{color:#b34030;font-size:9px;text-align:right}
+  .scanTextButton{border:0;background:transparent;color:#385a49;font:600 13px var(--font)}
+  .scanSetupBody,.scanReviewBody,.scanResultBody,.scanProcessingBody{width:100%;max-width:620px;margin:0 auto;padding:26px 22px 34px;overflow:auto;overscroll-behavior:contain}
+  .scanKicker{margin:0 0 11px;color:#385a49;font:600 10px/1.3 var(--font-mono);letter-spacing:.1em}
+  .scanScreen h1{margin:0;color:#202a25;font-size:clamp(31px,8.5vw,42px);line-height:1.04;letter-spacing:-.045em;font-weight:600}
+  .scanScreen h1 em{font-style:normal;color:#385a49}
+  .scanLead{margin:14px 0 18px;color:#647068;font-size:14px;line-height:1.48}
+  .scanRequirements{margin:18px 0 20px;padding:15px 16px;border:1px solid #dcd9cf;border-radius:14px;background:#fff;font-size:13px;line-height:1.45}
+  .scanRequirements b{font-size:13px}.scanRequirements ul{margin:8px 0 0;padding-left:19px;color:#647068}.scanRequirements li+li{margin-top:4px}
+  .scanFieldLabel{display:block;margin:14px 0 6px;color:#505b53;font-size:12px;font-weight:600}
+  .scanField{display:block;width:100%;min-height:48px;padding:0 13px;border:1px solid #d0d2c8;border-radius:10px;background:#fff;color:#202a25;font:500 16px var(--font)}
+  .scanScaleRow{display:grid;grid-template-columns:1fr 112px;gap:8px}
+  .scanPrimary,.scanSecondary,.mobileListAction{min-height:50px;border:1px solid #385a49;border-radius:12px;padding:0 16px;background:#385a49;color:#fff;font:600 15px var(--font);cursor:pointer;touch-action:manipulation}
+  .scanPrimary{width:100%;margin-top:22px}
+  .scanSecondary{border-color:#d4d4c9;background:#fff;color:#334139}
+  .scanSecondary.full{width:100%;margin-top:10px}
+  .scanPrimary:disabled,.scanSecondary:disabled{opacity:.42;cursor:default}
+  .scanPrivacy,.scanCaution{margin:13px 2px 0;color:#70796f;font-size:11px;line-height:1.45}
+  .scanError{margin:12px 0 0;padding:10px 12px;border:1px solid #db9b8c;border-radius:10px;background:#fff0ec;color:#9a392b;font-size:13px}
+  .scanCameraWrap{position:relative;flex:1;min-height:180px;overflow:hidden;background:#101310}
+  #scanVideo{position:absolute;width:100%;height:100%;inset:0;object-fit:cover}
+  .scanAim{position:absolute;inset:16% 11%;border:1px solid #ffffff9c;border-radius:28px;pointer-events:none}
+  .scanAim:before,.scanAim:after{content:"";position:absolute;left:50%;top:50%;width:46px;height:1px;background:#ffffff95;transform:translate(-50%,-50%)}
+  .scanAim:after{transform:translate(-50%,-50%) rotate(90deg)}
+  .scanCameraLabel{position:absolute;top:14px;left:50%;transform:translateX(-50%);padding:7px 11px;border:1px solid #ffffff40;border-radius:99px;background:#151a16b8;color:white;font:500 11px var(--font-mono);white-space:nowrap}
+  .scanCaptureControls{flex:none;padding:15px 20px 18px;background:#f5f2ea}
+  .scanProgressTrack{height:5px;border-radius:5px;background:#dadbd1;overflow:hidden}.scanProgressTrack i{display:block;height:100%;border-radius:5px;background:#52765f;transition:width .2s ease}
+  .scanInstruction{display:grid;gap:3px;margin:14px 2px 12px}.scanInstruction b{font-size:15px}.scanInstruction span{font-size:12px;color:#647068;line-height:1.4}
+  .scanPhaseDots{display:flex;justify-content:space-between;gap:4px}.scanPhaseDots span{padding:6px 7px;border-radius:99px;background:#eae9e1;color:#7b8178;font-size:10px;white-space:nowrap}.scanPhaseDots span.active{background:#dfe9df;color:#385a49;font-weight:700}.scanPhaseDots span.done{background:#385a49;color:white}
+  .scanPassButton{width:100%;margin-top:8px;padding:7px;border:0;border-radius:8px;background:#e7ebe4;color:#385a49;font:600 12px var(--font)}
+  .scanCaptureActions{display:grid;grid-template-columns:1fr 76px 1fr;align-items:center;gap:12px;margin-top:14px}
+  .scanCaptureActions .scanSecondary{min-height:42px;padding:0 7px;font-size:12px}
+  .scanShutter{width:70px;height:70px;justify-self:center;border:4px solid #385a49;border-radius:50%;background:#f5f2ea;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
+  .scanShutter i{width:50px;height:50px;border-radius:50%;background:#385a49}
+  .scanFrameGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:16px 0}
+  .scanThumb{min-width:0;overflow:hidden;border-radius:8px;background:#e5e5dd}.scanThumb img{display:block;width:100%;aspect-ratio:1;object-fit:cover}.scanThumb span{display:block;padding:3px 4px;font:9px var(--font-mono);color:#5e685f;text-align:center}
+  .scanScaleSummary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;border:1px solid #dcd9cf;border-radius:12px;background:#fff;font-size:12px}.scanScaleSummary span{color:#647068}
+  .scanProcessing{align-items:center;justify-content:center;text-align:center}.scanProcessingBody{max-width:460px}.scanSpinner{width:44px;height:44px;margin:0 auto 26px;border:3px solid #d5ddd3;border-top-color:#385a49;border-radius:50%;animation:scanSpin .85s linear infinite}@keyframes scanSpin{to{transform:rotate(360deg)}}
+  .scanProgressTrack.large{height:7px;margin-top:24px}.scanProgressText{display:block;margin:8px 0 14px;color:#647068;font:12px var(--font-mono)}
+  .scanMeshWrap{position:relative;height:min(46vh,420px);min-height:260px;flex:none;background:#e9e9e5}.scanMeshWrap canvas{display:block;width:100%;height:100%;touch-action:none}.scanMeshHint{position:absolute;left:50%;bottom:13px;transform:translateX(-50%);padding:6px 10px;border-radius:99px;background:#fffde;color:#354139;font-size:11px;white-space:nowrap}
+  .scanResultBody{padding-top:20px}.scanMetricGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}.scanMetricGrid div{min-width:0;display:grid;gap:4px;padding:12px 10px;border:1px solid #dcd9cf;border-radius:12px;background:#fff}.scanMetricGrid b{font-size:15px;line-height:1.1;overflow-wrap:anywhere}.scanMetricGrid span{color:#647068;font-size:10px;line-height:1.2}
+  .scanResultActions{display:grid;gap:8px;margin-top:16px}
+  .mobileListEmpty{min-height:45vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#647068}.mobileListEmpty b{margin-top:8px;color:#202a25;font-size:17px}.mobileListEmpty p{max-width:270px;font-size:13px}.mobileListAction{margin-top:8px}
+  .mobileScanList,.mobileDesignList{display:grid;gap:8px;margin-top:8px}
+  .mobileScanRow{display:grid;grid-template-columns:1fr 38px;gap:6px;align-items:center}.mobileScanRow .mobileScanCard{min-width:0}.mobileScanDelete{width:38px;height:38px;border:1px solid #ded8d2;border-radius:50%;background:#fff;color:#8b584e;font:20px var(--font)}
+  .mobileScanCard,.mobileDesignCard{width:100%;min-height:74px;display:flex;align-items:center;gap:12px;padding:9px;border:1px solid #dcd9cf;border-radius:13px;background:#fff;color:#202a25;text-align:left;font:inherit;cursor:pointer}
+  .mobileScanThumb{width:56px;height:54px;flex:none;overflow:hidden;display:grid;place-items:center;border-radius:9px;background:#e9e9e5;color:#385a49;font-size:20px}.mobileScanThumb img{width:100%;height:100%;object-fit:cover}
+  .mobileScanCopy{display:grid;gap:4px;flex:1;min-width:0}.mobileScanCopy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.mobileScanCopy small{color:#647068;font-size:11px;text-transform:capitalize}
+  .mobileDesignCard{justify-content:space-between;padding:15px}.mobileDesignCard b{font-size:14px}
 }
 #sheetView{display:none;position:fixed;inset:0;z-index:80;background:var(--bg);flex-direction:column;overflow:auto}
 #sheetView .sheetInner{max-width:900px;margin:0 auto;padding:24px 20px 48px}
