@@ -975,16 +975,22 @@ function showWhatsNew() {
     <article><b>Set your build</b><span>Enter the size you want, materials, board thickness, layout counts, leg stance, and edge treatment.</span></article>
     <article><b>Review the image read</b><span>Correct visible parts and counts. Evidence and confidence show what the image supports and what the model inferred. Image boxes are visual pointers, not measurements.</span></article>
     <article><b>Check the shop outputs</b><span>Review the generated cut and buying lists before building. The browser preview still uses approximate blank boxes; it is not linked to the worker’s STEP solids yet.</span></article>
+    <button type="button" class="whatsNewScanCta" id="whatsNewScan">Start guided capture</button>
     <p class="whatsNewFoot">You can reopen this guide any time with the <b>NEW</b> button in the top toolbar.</p>
   </div>`;
   $('#mclose').textContent = 'Got it';
-  $('#mclose').onclick = () => {
+  const dismissWhatsNew = () => {
     try { localStorage.setItem(WHATS_NEW_KEY, WHATS_NEW_REVISION); } catch (e) { S.whatsNewSeen = true; }
     S.whatsNewSeen = true;
     $('#modal').style.display = 'none';
     $('#mcsv').style.display = '';
     $('#mclose').textContent = 'Close';
     $('#mclose').onclick = () => { $('#modal').style.display = 'none'; };
+  };
+  $('#mclose').onclick = dismissWhatsNew;
+  $('#whatsNewScan').onclick = () => {
+    dismissWhatsNew();
+    if (CAD.mobileScan) CAD.mobileScan.open();
   };
   $('#modal').setAttribute('role', 'dialog');
   $('#modal').setAttribute('aria-modal', 'true');
