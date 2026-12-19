@@ -9,7 +9,7 @@ const inch = v => CAD.fmtInch(v), thick = v => CAD.fmtThick(v), inch3 = a => CAD
 const outVal = (v, unit) => (!unit || unit === 'mm' || unit === 'in' || unit === '"') ? inch(v) : (v + (unit ? ' ' + unit : ''));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const gname = id => (CAD.GROUPS.find(g => g.id === id) || { name: id }).name;
-const WHATS_NEW_REVISION = '2026-12-14';
+const WHATS_NEW_REVISION = '2026-12-19';
 const WHATS_NEW_KEY = 'image-to-cad.whats-new';
 const S = { M: null, spec: null, ov: {}, R: [], kin: {}, sel: new Set(), hiddenDef: new Set(), hiddenGrp: new Set(), iso: null, mode: 'real', exF: 0, stepCur: 0, stepping: false,
   sec: { on: false, axis: 'y', off: 0, inv: false }, edges: true, meas: { on: false, pts: [], objs: [] }, q: '', need: true, hov: null, collapsed: new Set(), mv: {},
@@ -971,6 +971,7 @@ function showWhatsNew() {
   $('#mbody').innerHTML = `<div class="whatsNew">
     <p class="whatsNewLead">Start with an online inspiration image, then adapt it for your own shop.</p>
     <article><b>Bring reference views</b><span>Upload up to four labeled images. You don’t need access to the pictured object.</span></article>
+    <article><b>Capture a piece you can access</b><span>On your phone, use the camera button in the design intake for front, side, rear, and detail views. This is a mobile-friendly website; add it to your Home Screen from the browser if you want an app-like shortcut. Photos guide the design read, but don’t measure or reconstruct a 3D scan.</span></article>
     <article><b>Set your build</b><span>Enter the size you want, materials, board thickness, layout counts, leg stance, and edge treatment.</span></article>
     <article><b>Review the image read</b><span>Correct visible parts and counts. Evidence and confidence show what the image supports and what the model inferred. Image boxes are visual pointers, not measurements.</span></article>
     <article><b>Check the shop outputs</b><span>Review the generated cut and buying lists before building. The browser preview still uses approximate blank boxes; it is not linked to the worker’s STEP solids yet.</span></article>
@@ -1176,19 +1177,29 @@ function qualityFromUI() {
 }
 function bindShopIntake() {
   const drop = $('#shopDrop'); if (!drop) return;
-  const addFiles = async (files) => {
+  const addFiles = async (files, preferredRole) => {
     const incoming = [...files || []].filter(f => f && /^image\//.test(f.type));
     const room = Math.max(0, 4 - CAD.shop.state.photos.length);
     if (incoming.length > room) toast('You can add up to four reference images');
     for (const f of incoming.slice(0, room)) {
       const u = await downscale(f, 1568);
-      CAD.shop.state.photos.push({ url: u, role: CAD.shop.state.photos.length ? 'detail' : 'front' });
+      const i = CAD.shop.state.photos.length;
+      CAD.shop.state.photos.push({ url: u, role: preferredRole || (i === 0 ? 'front' : 'detail') });
       if (!S.ai.img) { S.ai.img = u; syncRefPane(); }
     }
     renderAI();
   };
   drop.onclick = () => $('#shopFile').click();
-  $('#shopFile').onchange = e => addFiles(e.target.files);
+  $('#shopFile').onchange = e => { const files = e.target.files; e.target.value = ''; addFiles(files); };
+  const cameraInput = $('#shopCamera');
+  if ($('#shopCapture') && cameraInput) {
+    $('#shopCapture').onclick = () => cameraInput.click();
+    cameraInput.onchange = e => {
+      const files = e.target.files, role = ($('#shopCaptureRole') && $('#shopCaptureRole').value) || 'front';
+      e.target.value = '';
+      addFiles(files, role);
+    };
+  }
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
   drop.ondragleave = () => drop.classList.remove('on');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };

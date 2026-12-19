@@ -281,6 +281,10 @@ body.lists-wide #right .tabs button[data-t="lists"]{font-weight:700}
 .shopIntake h3,.shopReadback h3,.shopProgress h3,.shopReview h3{margin:14px 0 6px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
 .shopIntake h3:first-child{margin-top:0}
 .shopTargetSize{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.shopCaptureTools{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px;align-items:center;margin-top:8px}
+.shopCaptureTools label{font-size:12px;color:var(--dim)}
+.shopCaptureTools select,.shopCaptureTools button{min-height:42px}
+.shopCaptureNote{font-size:11px;color:var(--dim);margin:8px 0}
 .shopDesignOptions{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel2)}
 .shopDesignOptions summary{cursor:pointer;font-size:12px;font-weight:600}
 .shopDesignOptions summary span{font-weight:400;color:var(--dim)}
@@ -302,6 +306,9 @@ body.lists-wide #right .tabs button[data-t="lists"]{font-weight:700}
   #aiBox{width:100vw}
   .shopModes{font-size:13px}
   .shopTargetSize{grid-template-columns:1fr}
+  .shopCaptureTools{grid-template-columns:1fr 1fr}
+  .shopCaptureTools label{grid-column:1/-1}
+  .shopCaptureTools button{grid-column:1/-1;width:100%}
   .shopDesignGrid{grid-template-columns:1fr}
 }
 #sheetView{display:none;position:fixed;inset:0;z-index:80;background:var(--bg);flex-direction:column;overflow:auto}

@@ -194,9 +194,16 @@
     return `<div class="shopIntake">
       <h3>New design · Shop-grade</h3>
       <p class="card" style="font-size:12px;color:var(--dim)">Start from an inspiration image, then choose the size you want to build. The pictured piece does not need to be available to measure.</p>
-      <div id="shopDrop" class="shopDrop"><div><b>Drop, paste, or click</b> for a photo</div>
-        <div style="font-size:12px;color:var(--dim);margin-top:4px">Add up to four reference views; label each view below</div>
+      <div id="shopDrop" class="shopDrop"><div><b>Choose reference photos</b></div>
+        <div style="font-size:12px;color:var(--dim);margin-top:4px">Upload internet images or capture a piece you can access. Add up to four views.</div>
         <input type="file" id="shopFile" accept="image/*" multiple hidden></div>
+      <div class="shopCaptureTools">
+        <label for="shopCaptureRole">Next camera view</label>
+        <select id="shopCaptureRole" class="btn sm"><option value="front">Front</option><option value="side">Side</option><option value="rear">Rear</option><option value="detail">Detail</option></select>
+        <button type="button" id="shopCapture" class="btn pri"${st.photos.length >= 4 ? ' disabled' : ''}>Capture with phone camera</button>
+        <input type="file" id="shopCamera" accept="image/*" capture="environment" hidden>
+      </div>
+      <p class="card shopCaptureNote">For an object you can walk around, capture front, side, rear, and detail views. If your browser opens the photo library, choose its camera option. These photos help interpret the design; they don’t create a measured 3D scan.</p>
       <div class="shopPhotoRow">${photos || ''}</div>
       <div id="shopPhotoWarn" class="card warn" style="display:none;margin-top:8px"></div>
       <h3>Reference details or changes <span style="font-size:11px;color:var(--dim)">(optional)</span></h3>

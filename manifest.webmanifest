@@ -1,0 +1,19 @@
+{
+  "name": "Image to CAD",
+  "short_name": "Image CAD",
+  "description": "Capture or choose furniture references, then build a woodworking design.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f1eb",
+  "theme_color": "#f4f1eb",
+  "icons": [
+    {
+      "src": "app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

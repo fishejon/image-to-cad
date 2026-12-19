@@ -16,6 +16,7 @@
 4. **The model is the source of shop outputs.** Cut sizes, quantities, stock use, and drawings must derive from the accepted solids and explicit stock rules, not be separately generated prose.
 5. **Prove one focused furniture family first.** Casegoods and simple tables/bookshelves/cabinets lead; curved chairs and sculptural pieces wait for reliable profile and blank workflows.
 6. **A user-supplied image is the input contract.** The app accepts uploaded/pasted images. A product URL may be recorded as context, but the app must not imply it fetched or inspected the page unless page import is implemented.
+7. **Phone capture is a mobile web workflow, not a native app.** Keep internet-image intake intact and add an optional camera route for objects the user can access. Host over HTTPS and support Add to Home Screen; do not require App Store or Play Store publication. Guided photos are reference evidence, not photogrammetry or measured geometry.
 
 ## Product flow
 
@@ -26,6 +27,15 @@
 5. Compare matching views and inspect generated front/side/iso renders; revise with direct controls or natural language.
 6. Confirm construction choices, then produce dimensioned drawings, a cut list, and a stock/buying plan.
 7. Save the design and export its spec, geometry, drawings, and lists.
+
+### Optional phone capture flow
+
+1. Open the hosted HTTPS site on a phone and start a new design.
+2. Capture up to four labeled views (front, side, rear, detail) of an accessible piece, or select existing photos. Keep the online inspiration image path available for objects the user cannot access.
+3. Review the images and the same editable visual read-back used by the reference-image workflow.
+4. Enter intended build dimensions and construction choices. Do not infer real-world scale from photos without a known reference measurement.
+5. Generate the same provisional design and shop outputs as the existing flow; clearly state that photos do not produce a measured 3D scan.
+6. Later, add a separate saved scan library with local session names, thumbnails, and re-open/delete actions. Saved sessions should remain local to the browser unless sync is deliberately added.
 
 ## Tasks
 
@@ -93,3 +103,15 @@
 Implemented in the working tree: inspiration-image framing, target W/D/H intake, up to four labeled reference images delivered to the worker, optional unverified listing/design notes, a pre-build vision-only inventory with editable part roles/names/counts, source, confidence, and assumptions, selectable approximate boxes over detected regions in the primary reference, and a review gate that returns to size selection before opening build lists. Reviewed source inventory is kept with the browser design export. The intake also collects and validates board thickness, overhang, layout counts, leg stance, and edge treatment, then passes them into the image read and generation prompt. README and older physical-photo plans now point to this roadmap.
 
 Automated and browser verification have not been run. The browser preview still uses stock-blank boxes and does not parametrize the worker's STEP solids. A versioned design brief now travels with jobs and is retained in the saved design; the next step is to extend that contract with declared worker parameters and a safe rebuild path, then verify the complete intake → inspect → correction → worker → review → lists path.
+
+## Phone capture implementation — 2026-12-19
+
+- [x] Add an optional phone-camera file input to the existing reference intake, retaining internet-image uploads and the four-image limit — `src/ui/shop.js`, `src/ui/app.js`.
+- [x] Let each capture be labeled front, side, rear, or detail before it is added to the image read — `src/ui/shop.js`, `src/ui/app.js`.
+- [x] Add mobile-friendly install metadata and a first-use explanation for the hosted web app — `index.html`, `manifest.webmanifest`, `app-icon.svg`, `src/ui/app.js`.
+- [x] State that the camera choice can vary by browser and that photos inform interpretation but do not create measured 3D geometry — `src/ui/shop.js`, `src/ui/app.js`.
+- [ ] Add a dedicated saved scan library with local persistence, named sessions, thumbnails, and reopen/delete actions.
+- [ ] Add a guided capture checklist and optional known-scale reference workflow; only use scale when the user supplies a reliable known dimension.
+- [ ] Verify camera capture and Add to Home Screen on current iPhone Safari and Android Chrome over the deployed HTTPS site.
+
+This is an installable mobile web experience, not a native iOS/Android application. A paid mobile developer account and app-store release are not part of this approach. The capture attribute is a browser hint, so photo-library/camera presentation varies by device. No native account is needed to visit the hosted site or add it to a phone Home Screen.
