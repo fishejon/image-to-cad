@@ -478,8 +478,6 @@ def make_handler(store: JobStore):
                         return _json(self, 400, {"error": "scan.scale_mm must be between 25 and 12,000"})
                     if scan_meta.get("scale_span") not in {"longest", "middle", "shortest"}:
                         return _json(self, 400, {"error": "scan.scale_span must be longest, middle, or shortest"})
-                    if scan_meta.get("scale_dimension") not in {"w", "d", "h"}:
-                        return _json(self, 400, {"error": "scan.scale_dimension must be w, d, or h"})
                 prompt = str(body.get("prompt") or ("Reconstruct the captured phone scan" if task == "scan" else "")).strip()
                 if not prompt:
                     return _json(self, 400, {"error": "prompt required"})

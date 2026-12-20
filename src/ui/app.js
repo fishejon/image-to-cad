@@ -2117,7 +2117,7 @@ async function mobileRenderRoute(route) {
   }
   if (route === 'scans') {
     mobileHome.dataset.route = 'scans';
-    mobileHome.innerHTML = `<div class="mobileHomeScroll"><p class="mobileEyebrow">YOUR WORKSHOP LIBRARY</p><h1>Your <em>scans</em></h1><p class="mobileIntro">Phone captures and reconstructed surfaces saved on this device.</p><div id="mobileRouteList"></div></div>`;
+    mobileHome.innerHTML = `<div class="mobileHomeScroll"><p class="mobileEyebrow">YOUR WORKSHOP LIBRARY</p><h1>Your <em>scans</em></h1><p class="mobileIntro">Phone captures, reconstructed surfaces, and imported meshes saved on this device.</p><div id="mobileRouteList"></div></div>`;
     const list = await CAD.mobileScan.listHtml(); if ($('#mobileRouteList')) $('#mobileRouteList').innerHTML = list;
     return;
   }
@@ -2131,16 +2131,16 @@ function startDesignFromScan(scan) {
   newDesign();
   const st = CAD.shop.state;
   st.photos = chosen.slice(0, 4).map((f, i) => ({ url: f.dataUrl, role: ['front', 'side', 'rear', 'detail'][i] }));
-  st.knownSize = scan.scaleDimension === 'w'
-    ? { wMm: scan.scaleMm, wLabel: `${scan.scaleValue} ${scan.scaleUnit}` }
-    : scan.scaleDimension === 'd'
-      ? { dMm: scan.scaleMm, dLabel: `${scan.scaleValue} ${scan.scaleUnit}` }
-      : { hMm: scan.scaleMm, hLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
-  st.noSize = false;
+  // A scan's PCA principal span is not guaranteed to mean furniture width,
+  // depth, or height. Preserve the scale as evidence without assigning an axis.
+  st.noSize = !scan.scaleDimension;
+  if (scan.scaleDimension === 'w') st.knownSize = { wMm: scan.scaleMm, wLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
+  else if (scan.scaleDimension === 'd') st.knownSize = { dMm: scan.scaleMm, dLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
+  else if (scan.scaleDimension === 'h') st.knownSize = { hMm: scan.scaleMm, hLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
   const report = scan.result || {};
   st.referenceNotes = [
     `Source: user-created phone photogrammetry scan “${scan.name}” (${frames.length} captured views).`,
-    `User scale reference: ${scan.scaleValue} ${scan.scaleUnit}, assigned to ${scan.scaleDimension === 'w' ? 'width' : scan.scaleDimension === 'd' ? 'depth' : 'height'}; its reconstructed span was the ${scan.scaleSpan} principal span.`,
+    `User scale reference: ${scan.scaleValue} ${scan.scaleUnit} assigned to the ${scan.scaleSpan} principal span in the scan. This is a PCA mesh span, not a confirmed furniture width, depth, or height.`,
     report.approximate_bounds_mm ? `Approximate reconstructed spans: ${report.approximate_bounds_mm.map(n => Math.round(n) + ' mm').join(' × ')}.` : '',
     'Use the scan views and scale as evidence. Confirm overall dimensions and hidden construction. This first CAD draft uses the selected source views and scan measurements; the mesh is not yet automatically segmented into woodworking parts.'
   ].filter(Boolean).join('\n');

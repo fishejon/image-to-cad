@@ -25,6 +25,7 @@
   }
   function close() {
     stopCamera();
+    const canvas = $('#scanViewer'); if (canvas && canvas._disposeScan) canvas._disposeScan();
     document.body.classList.remove('scan-open');
     if (host()) host().innerHTML = '';
   }
@@ -48,8 +49,7 @@
         <div class="scanRequirements"><b>Before you begin</b><ul><li>Move around the object; don’t only turn in place.</li><li>Keep the camera about the same distance away.</li><li>Avoid glare, motion blur, and plain featureless surfaces.</li><li>Enter one real measurement so the scan has a scale.</li></ul></div>
         <label class="scanFieldLabel" for="scanName">Scan name</label><input class="scanField" id="scanName" maxlength="60" placeholder="e.g. Hallway console" value="${safe(session && session.name || setupDraft.name || '')}">
         <label class="scanFieldLabel" for="scanScale">Known overall measurement</label><div class="scanScaleRow"><input class="scanField" id="scanScale" type="number" min="1" step="any" inputmode="decimal" placeholder="e.g. 48" value="${safe(setupDraft.scale || '')}"><select class="scanField" id="scanUnit" aria-label="Measurement units"><option value="in"${setupDraft.unit !== 'mm' ? ' selected' : ''}>inches</option><option value="mm"${setupDraft.unit === 'mm' ? ' selected' : ''}>mm</option></select></div>
-        <label class="scanFieldLabel" for="scanDimension">That measurement is the object’s</label><select class="scanField" id="scanDimension"><option value="w"${setupDraft.dimension !== 'd' && setupDraft.dimension !== 'h' ? ' selected' : ''}>Width</option><option value="d"${setupDraft.dimension === 'd' ? ' selected' : ''}>Depth</option><option value="h"${setupDraft.dimension === 'h' ? ' selected' : ''}>Height</option></select>
-        <label class="scanFieldLabel" for="scanSpan">Which span does that measurement describe in the scan?</label><select class="scanField" id="scanSpan"><option value="longest"${setupDraft.span !== 'middle' && setupDraft.span !== 'shortest' ? ' selected' : ''}>Longest span</option><option value="middle"${setupDraft.span === 'middle' ? ' selected' : ''}>Middle span</option><option value="shortest"${setupDraft.span === 'shortest' ? ' selected' : ''}>Shortest span</option></select>
+        <label class="scanFieldLabel" for="scanSpan">Which overall span is that measurement?</label><select class="scanField" id="scanSpan"><option value="longest"${setupDraft.span !== 'middle' && setupDraft.span !== 'shortest' ? ' selected' : ''}>Longest span</option><option value="middle"${setupDraft.span === 'middle' ? ' selected' : ''}>Middle span</option><option value="shortest"${setupDraft.span === 'shortest' ? ' selected' : ''}>Shortest span</option></select><p class="scanPrivacy">A span is an end-to-end dimension. Choose whether your measurement matches the longest, middle, or shortest dimension. The scan uses it to set scale.</p>
         ${error ? `<p class="scanError" role="alert">${safe(error)}</p>` : ''}
         <button type="button" class="scanPrimary" data-scan-action="camera">Open camera</button><p class="scanPrivacy">Photos are sent to your Image → CAD scan worker only after you choose Process scan.</p>
       </div></section>`;
@@ -57,7 +57,7 @@
 
   async function startCamera() {
     const value = Number($('#scanScale').value), unit = $('#scanUnit').value;
-    setupDraft = { name: $('#scanName').value, scale: $('#scanScale').value, unit, dimension: $('#scanDimension').value, span: $('#scanSpan').value };
+    setupDraft = { name: $('#scanName').value, scale: $('#scanScale').value, unit, span: $('#scanSpan').value };
     const mm = value * (unit === 'in' ? 25.4 : 1);
     if (!Number.isFinite(mm) || mm < 25 || mm > 12000) return renderSetup('Enter a known measurement between 1 inch and about 39 feet.');
     if (location.protocol === 'file:') return renderSetup('Open the hosted HTTPS site or run the app on localhost. A file preview cannot reach the scan-processing worker.');
@@ -68,7 +68,7 @@
         id: 'scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
         name: ($('#scanName').value || '').trim() || 'Untitled scan',
         created: Date.now(), updated: Date.now(), status: 'capturing',
-        scaleMm: mm, scaleUnit: unit, scaleValue: value, scaleSpan: $('#scanSpan').value, scaleDimension: $('#scanDimension').value,
+        scaleMm: mm, scaleUnit: unit, scaleValue: value, scaleSpan: $('#scanSpan').value,
         frames: [], phaseCounts: [0, 0, 0], jobId: null, result: null
       };
       phase = 0;
@@ -209,7 +209,7 @@
         renderProcessing('Preparing scan job…', 0.03);
         const started = await request(workerBase() ? workerBase() + '/jobs' : '/api/jobs', {
           task: 'scan', prompt: 'Build a reviewable surface scan from the uploaded phone frames.',
-          scan: { name: session.name, scale_mm: session.scaleMm, scale_span: session.scaleSpan, scale_dimension: session.scaleDimension, frames_total: session.frames.length }
+          scan: { name: session.name, scale_mm: session.scaleMm, scale_span: session.scaleSpan, frames_total: session.frames.length }
         });
         session.jobId = started && started.job && started.job.id;
         session.uploadedFrames = 0;
@@ -258,13 +258,100 @@
     const buffer = await response.arrayBuffer();
     const loader = new THREE.PLYLoader();
     const geometry = loader.parse(buffer); geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+    mountMesh(canvas, new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: !!geometry.getAttribute('color'), roughness: 0.86, metalness: 0 })));
+  }
+
+  function readMesh(blob, format) {
+    return blob.arrayBuffer().then(buffer => new Promise((resolve, reject) => {
+      try {
+        if (!g.THREE) return reject(new Error('3D preview is unavailable in this browser.'));
+        if (format === 'ply') {
+          const geometry = new THREE.PLYLoader().parse(buffer);
+          if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+          const object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: !!geometry.getAttribute('color'), roughness: 0.86 }));
+          resolve(object);
+        } else if (format === 'obj') {
+          const object = new THREE.OBJLoader().parse(new TextDecoder().decode(buffer));
+          object.traverse(child => { if (child.isMesh && !child.material) child.material = new THREE.MeshStandardMaterial({ color: 0xb38a64, roughness: 0.85 }); });
+          resolve(object);
+        } else if (format === 'glb') {
+          new THREE.GLTFLoader().parse(buffer, '', data => resolve(data.scene), reject);
+        } else reject(new Error('Choose an OBJ, PLY, or GLB file.'));
+      } catch (err) { reject(err); }
+    }));
+  }
+
+  function meshStats(object) {
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object), size = box.getSize(new THREE.Vector3());
+    let vertices = 0, faces = 0;
+    object.traverse(child => {
+      if (!child.isMesh || !child.geometry) return;
+      const geo = child.geometry, pos = geo.getAttribute('position');
+      if (!pos) return;
+      vertices += pos.count; faces += (geo.index ? geo.index.count : pos.count) / 3;
+      if (!child.material) child.material = new THREE.MeshStandardMaterial({ color: 0xb38a64, roughness: 0.85 });
+    });
+    return { size: [size.x, size.y, size.z], vertices: Math.round(vertices), faces: Math.round(faces) };
+  }
+
+  function chooseMeshFile() {
+    setRoute('editor'); document.body.classList.add('scan-open');
+    host().innerHTML = `<section class="scanScreen scanSetup"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="import-cancel" aria-label="Back">←</button><span>IMPORT 3D MESH</span><span></span></header><div class="scanSetupBody"><p class="scanKicker">SCALED GEOMETRY REVIEW</p><h1>Choose a<br><em>3D mesh file.</em></h1><p class="scanLead">Select an OBJ, PLY, or GLB from your phone. The file stays in this browser on this device.</p></div></section>`;
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = '.obj,.ply,.glb,model/obj,application/octet-stream,model/gltf-binary';
+    input.onchange = async () => {
+      const file = input.files && input.files[0]; if (!file) return;
+      if (file.size > 80 * 1024 * 1024) return showImportError('Choose a mesh smaller than 80 MB so it can be stored on this phone.');
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (!['obj', 'ply', 'glb'].includes(ext)) return showImportError('Choose an OBJ, PLY, or GLB file.');
+      try {
+        const object = await readMesh(file, ext), stats = meshStats(object);
+        if (!stats.faces || !stats.size.every(Number.isFinite)) throw new Error('No usable triangle geometry was found in this file.');
+        pendingMesh = { file, format: ext, stats };
+        renderImportScale();
+      } catch (err) { showImportError(err.message || 'Could not read this 3D file.'); }
+    };
+    input.oncancel = () => { pendingMesh = null; close(); setRoute('scans'); };
+    input.click();
+  }
+  let pendingMesh = null;
+
+  function showImportError(message) {
+    if (host()) host().innerHTML = `<section class="scanScreen scanSetup"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="import-cancel">←</button><span>IMPORT 3D MESH</span><span></span></header><div class="scanSetupBody"><p class="scanError" role="alert">${safe(message)}</p><button type="button" class="scanPrimary" data-scan-action="import">Choose another mesh</button></div></section>`;
+  }
+
+  function renderImportScale(error = '') {
+    const stats = pendingMesh.stats;
+    host().innerHTML = `<section class="scanScreen scanSetup"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="import-cancel" aria-label="Back">←</button><span>SCALE YOUR MESH</span><span></span></header><div class="scanSetupBody"><p class="scanKicker">3D FILE READY</p><h1>Set its<br><em>real scale.</em></h1><p class="scanLead">${safe(pendingMesh.file.name)} · ${stats.vertices.toLocaleString()} vertices · ${stats.faces.toLocaleString()} faces. Enter one measured length and choose which dimension it matches.</p><label class="scanFieldLabel" for="importScale">Known measurement</label><div class="scanScaleRow"><input class="scanField" id="importScale" type="number" min="1" step="any" inputmode="decimal" placeholder="e.g. 48"><select class="scanField" id="importUnit" aria-label="Measurement units"><option value="in">inches</option><option value="mm">mm</option></select></div><label class="scanFieldLabel" for="importSpan">Which overall span is that measurement?</label><select class="scanField" id="importSpan"><option value="longest">Longest span</option><option value="middle">Middle span</option><option value="shortest">Shortest span</option></select><p class="scanPrivacy">A span is an end-to-end dimension. Choose whether your measurement matches the longest, middle, or shortest dimension. The file’s original unit is not assumed.</p>${error ? `<p class="scanError" role="alert">${safe(error)}</p>` : ''}<button type="button" class="scanPrimary" data-scan-action="import-save">Save scaled mesh</button></div></section>`;
+  }
+
+  async function saveImportedMesh() {
+    const value = Number($('#importScale').value), unit = $('#importUnit').value, span = $('#importSpan').value;
+    const mm = value * (unit === 'in' ? 25.4 : 1), ordered = pendingMesh.stats.size.slice().sort((a, b) => b - a), index = { longest: 0, middle: 1, shortest: 2 }[span];
+    if (!Number.isFinite(mm) || mm <= 0 || !ordered[index]) return renderImportScale('Enter a valid known measurement.');
+    const factor = mm / ordered[index], boundsMm = ordered.map(n => n * factor);
+    const name = pendingMesh.file.name.replace(/\.[^.]+$/, '') || 'Imported mesh';
+    session = { id: 'scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name, created: Date.now(), updated: Date.now(), status: 'ready', source: 'mesh-import', meshBlob: pendingMesh.file, meshFormat: pendingMesh.format, meshScaleFactor: factor, scaleMm: mm, scaleUnit: unit, scaleValue: value, scaleSpan: span, frames: [], jobId: null, result: null, meshInfo: { fileName: pendingMesh.file.name, vertices: pendingMesh.stats.vertices, faces: pendingMesh.stats.faces, boundsMm } };
+    try { await CAD.store.scanSave(session); pendingMesh = null; renderResult(); }
+    catch (err) { renderImportScale('Could not save this mesh on this phone. Try a smaller file.'); }
+  }
+
+  async function loadImportedMesh(canvas) {
+    const object = await readMesh(session.meshBlob, session.meshFormat);
+    object.scale.multiplyScalar(Number(session.meshScaleFactor) || 1);
+    mountMesh(canvas, object);
+  }
+
+  function mountMesh(canvas, object) {
+    if (!canvas || !g.THREE || !THREE.OrbitControls) return;
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#edece7');
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100000); camera.position.set(0, -800, 700);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: !!geometry.getAttribute('color'), roughness: 0.86, metalness: 0 });
-    const mesh = new THREE.Mesh(geometry, material); scene.add(mesh);
-    const sphere = geometry.boundingSphere; camera.position.set(sphere.radius * 2.8, -sphere.radius * 3.2, sphere.radius * 2.4); camera.lookAt(sphere.center);
+    scene.add(object);
+    const box = new THREE.Box3().setFromObject(object), sphere = box.getBoundingSphere(new THREE.Sphere());
+    camera.position.set(sphere.radius * 2.8, -sphere.radius * 3.2, sphere.radius * 2.4); camera.lookAt(sphere.center);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2));
     const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1, -2, 4); scene.add(key);
     const controls = new THREE.OrbitControls(camera, canvas); controls.target.copy(sphere.center); controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -273,29 +360,32 @@
     let active = true;
     const draw = () => { if (!active) return; controls.update(); renderer.render(scene, camera); requestAnimationFrame(draw); };
     draw();
-    canvas._disposeScan = () => { active = false; ro.disconnect(); controls.dispose(); renderer.dispose(); geometry.dispose(); material.dispose(); };
+    canvas._disposeScan = () => { active = false; ro.disconnect(); controls.dispose(); renderer.dispose(); object.traverse(child => { if (child.geometry) child.geometry.dispose(); if (child.material) (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => m.dispose()); }); };
   }
 
   function renderResult(error = '') {
     const r = session.result || {}, bounds = r.approximate_bounds_mm || [];
-    host().innerHTML = `<section class="scanScreen scanResultScreen"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="close">×</button><span>SCAN READY · EXPERIMENTAL</span><button type="button" class="scanTextButton" data-scan-action="home">Done</button></header><div class="scanMeshWrap"><canvas id="scanViewer" aria-label="Interactive 3D scan model"></canvas><span class="scanMeshHint">Drag to rotate · Pinch to zoom</span></div><div class="scanResultBody"><p class="scanKicker">${safe(r.frames_registered || '—')} OF ${safe(r.frames_total || session.frames.length)} VIEWS ALIGNED</p><h1>${safe(session.name)}</h1><div class="scanMetricGrid"><div><b>${safe(r.mesh_faces || '—')}</b><span>surface faces</span></div><div><b>${safe(r.sparse_points || '—')}</b><span>matched points</span></div><div><b>${safe(bounds.map(n => Math.round(n)).join(' × ') || '—')}</b><span>approx mm spans*</span></div></div><p class="scanCaution">*Scale uses your ${safe(session.scaleValue)} ${safe(session.scaleUnit)} measurement on the ${safe(session.scaleDimension === 'w' ? 'width' : session.scaleDimension === 'd' ? 'depth' : 'height')} principal span. Photo reconstruction can soften edges and miss hidden faces; verify all dimensions before cutting.</p>${error ? `<p class="scanError">${safe(error)}</p>` : ''}<div class="scanResultActions"><button class="scanPrimary" data-scan-action="use">Make CAD draft from scan views</button><button class="scanSecondary full" data-scan-action="home">Back to projects</button></div></div></section>`;
-    loadMesh($('#scanViewer')).catch(e => { const el = $('.scanMeshHint'); if (el) el.textContent = e.message; });
+    const imported = session.source === 'mesh-import', mesh = session.meshInfo || {};
+    host().innerHTML = `<section class="scanScreen scanResultScreen"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="close">×</button><span>${imported ? 'MESH IMPORT · REVIEW' : 'SCAN READY · EXPERIMENTAL'}</span><button type="button" class="scanTextButton" data-scan-action="home">Done</button></header><div class="scanMeshWrap"><canvas id="scanViewer" aria-label="Interactive 3D mesh model"></canvas><span class="scanMeshHint">Drag to rotate · Pinch to zoom</span></div><div class="scanResultBody"><p class="scanKicker">${imported ? 'IMPORTED 3D FILE' : `${safe(r.frames_registered || '—')} OF ${safe(r.frames_total || session.frames.length)} VIEWS ALIGNED`}</p><h1>${safe(session.name)}</h1><div class="scanMetricGrid"><div><b>${safe(imported ? mesh.faces || '—' : r.mesh_faces || '—')}</b><span>surface faces</span></div><div><b>${safe(imported ? mesh.vertices || '—' : r.sparse_points || '—')}</b><span>${imported ? 'vertices' : 'matched points'}</span></div><div><b>${safe((imported ? mesh.boundsMm : bounds).map(n => Math.round(n)).join(' × ') || '—')}</b><span>approx mm spans*</span></div></div><p class="scanCaution">${imported ? `${safe(mesh.fileName)} · scaled from one known length. This is a review preview; imported meshes do not yet generate woodworking parts or cut lists. Confirm dimensions before using it to plan a build.` : `*Scale uses your ${safe(session.scaleValue)} ${safe(session.scaleUnit)} measurement on the ${safe(session.scaleSpan)} principal span. Photo reconstruction can soften edges and miss hidden faces; verify all dimensions before cutting.`}</p>${error ? `<p class="scanError">${safe(error)}</p>` : ''}<div class="scanResultActions">${imported ? '' : '<button class="scanPrimary" data-scan-action="use">Make CAD draft from scan views</button>'}<button class="scanSecondary full" data-scan-action="home">Back to projects</button></div></div></section>`;
+    const canvas = $('#scanViewer');
+    (imported ? loadImportedMesh(canvas) : loadMesh(canvas)).catch(e => { const el = $('.scanMeshHint'); if (el) el.textContent = e.message; });
   }
 
   Scan.openSaved = async function (id) {
     const list = await CAD.store.scanList(); session = list.find(s => s.id === id);
     if (!session) return;
     setRoute('editor'); document.body.classList.add('scan-open');
-    if (session.jobId && session.status === 'ready' && session.result) renderResult();
+    if (session.source === 'mesh-import' && session.meshBlob) renderResult();
+    else if (session.jobId && session.status === 'ready' && session.result) renderResult();
     else if (session.jobId && ['uploading', 'processing'].includes(session.status)) processScan();
     else if (session.status === 'capturing' || session.status === 'ready' || session.status === 'failed') renderReview(session.error || '');
     else renderReview('This scan session is saved on this phone. Resume capture or process it when the worker is available.');
   };
 
   Scan.listHtml = function () {
-    return CAD.store.scanList().then(items => !items.length
-      ? `<div class="mobileListEmpty"><div class="mobileEmptyIcon">▱</div><b>No scans yet</b><p>Capture overlapping views of a piece and build your first 3D scan here.</p><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button></div>`
-      : `<div class="mobileScanList">${items.map(s => `<div class="mobileScanRow"><button type="button" class="mobileScanCard" data-open-scan="${safe(s.id)}"><span class="mobileScanThumb">${s.frames && s.frames[0] ? `<img src="${s.frames[0].dataUrl}" alt="">` : '◌'}</span><span class="mobileScanCopy"><b>${safe(s.name)}</b><small>${(s.frames || []).length} views · ${safe(s.status || 'saved')}</small></span><span class="mobileArrow">→</span></button><button type="button" class="mobileScanDelete" data-delete-scan="${safe(s.id)}" aria-label="Delete ${safe(s.name)}">×</button></div>`).join('')}</div>`);
+    return CAD.store.scanList().then(items => `<div class="mobileScanActions"><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button><button type="button" class="mobileListAction secondary" data-scan-action="import">Import 3D mesh</button></div>${!items.length
+      ? `<div class="mobileListEmpty"><div class="mobileEmptyIcon">▱</div><b>No scans yet</b><p>Capture an object here or import an existing OBJ, PLY, or GLB mesh for scaled review.</p></div>`
+      : `<div class="mobileScanList">${items.map(s => `<div class="mobileScanRow"><button type="button" class="mobileScanCard" data-open-scan="${safe(s.id)}"><span class="mobileScanThumb">${s.frames && s.frames[0] ? `<img src="${s.frames[0].dataUrl}" alt="">` : '◌'}</span><span class="mobileScanCopy"><b>${safe(s.name)}</b><small>${s.source === 'mesh-import' ? `${safe(s.meshInfo && s.meshInfo.fileName || '3D mesh')} · scaled review` : `${(s.frames || []).length} views · ${safe(s.status || 'saved')}`}</small></span><span class="mobileArrow">→</span></button><button type="button" class="mobileScanDelete" data-delete-scan="${safe(s.id)}" aria-label="Delete ${safe(s.name)}">×</button></div>`).join('')}</div>`}`);
   };
 
   Scan.init = function (callbacks = {}) {
@@ -303,6 +393,8 @@
     document.addEventListener('click', async e => {
       const newScan = e.target.closest('[data-scan-action="new"]');
       if (newScan && !host().contains(newScan)) Scan.open();
+      const importMesh = e.target.closest('[data-scan-action="import"]');
+      if (importMesh && !host().contains(importMesh)) { pendingMesh = null; chooseMeshFile(); }
       const open = e.target.closest('[data-open-scan]');
       if (open) await Scan.openSaved(open.dataset.openScan);
       const del = e.target.closest('[data-delete-scan]');
@@ -333,6 +425,9 @@
       else if (action === 'background' || action === 'home') { close(); setRoute('home'); }
       else if (action === 'use') { close(); if (routeCallbacks.use) routeCallbacks.use(session); }
       else if (action === 'new') Scan.open();
+      else if (action === 'import') { pendingMesh = null; chooseMeshFile(); }
+      else if (action === 'import-save') await saveImportedMesh();
+      else if (action === 'import-cancel') { pendingMesh = null; close(); setRoute('scans'); }
     });
   };
 })(window);

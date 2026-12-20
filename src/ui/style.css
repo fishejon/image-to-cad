@@ -435,6 +435,7 @@ body.lists-wide #right .tabs button[data-t="lists"]{font-weight:700}
   .scanResultActions{display:grid;gap:8px;margin-top:16px}
   .whatsNewScanCta{display:block;width:100%;min-height:48px;margin:12px 0 4px;border:0;border-radius:10px;background:var(--mobile-green);color:#fff;font:600 15px var(--font);cursor:pointer}
   .mobileListEmpty{min-height:45vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#647068}.mobileListEmpty b{margin-top:8px;color:#202a25;font-size:17px}.mobileListEmpty p{max-width:270px;font-size:13px}.mobileListAction{margin-top:8px}
+  .mobileScanActions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:18px 0 10px}.mobileScanActions .mobileListAction{margin:0}.mobileScanActions .mobileListAction.secondary{background:#fff;color:#385a49}
   .mobileScanList,.mobileDesignList{display:grid;gap:8px;margin-top:8px}
   .mobileScanRow{display:grid;grid-template-columns:1fr 38px;gap:6px;align-items:center}.mobileScanRow .mobileScanCard{min-width:0}.mobileScanDelete{width:38px;height:38px;border:1px solid #ded8d2;border-radius:50%;background:#fff;color:#8b584e;font:20px var(--font)}
   .mobileScanCard,.mobileDesignCard{width:100%;min-height:74px;display:flex;align-items:center;gap:12px;padding:9px;border:1px solid #dcd9cf;border-radius:13px;background:#fff;color:#202a25;text-align:left;font:inherit;cursor:pointer}
