@@ -10,11 +10,16 @@
     { id: 'middle', label: 'Middle pass', tip: 'Move up to the middle. Keep the object the same size in frame and overlap the last view.' },
     { id: 'high', label: 'High pass', tip: 'Move above the object and angle down to capture the top and upper edges.' }
   ];
-  const perPass = 12, minimum = 18, maximum = perPass * phases.length;
-  let session = null, stream = null, phase = 0, routeCallbacks = {}, setupDraft = {};
+  const perPass = 12, minimum = 18, maximum = perPass * phases.length, autoCaptureMs = 1800;
+  let session = null, stream = null, phase = 0, routeCallbacks = {}, setupDraft = {}, autoCaptureTimer = null, autoCaptureBusy = false;
   const host = () => $('#scanFlow');
 
+  function stopAutoCapture() {
+    if (autoCaptureTimer) clearInterval(autoCaptureTimer);
+    autoCaptureTimer = null;
+  }
   function stopCamera() {
+    stopAutoCapture();
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null;
   }
@@ -72,6 +77,7 @@
       const video = $('#scanVideo');
       video.srcObject = stream;
       await video.play();
+      startAutoCapture();
     } catch (e) {
       stopCamera();
       renderSetup(e && e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow camera access for this site, then try again.' : 'Could not open the camera. Check that another app is not using it, then try again.');
@@ -79,40 +85,86 @@
   }
 
   function captureMarkup() {
-    const current = phases[phase];
-    const done = session.frames.length;
-    const passDone = session.phaseCounts[phase];
-    const canFinish = done >= minimum && session.phaseCounts.every(count => count >= 4);
     return `<section class="scanScreen scanCaptureScreen">
-      <header class="scanHead"><button type="button" class="scanBack" data-scan-action="confirm-close" aria-label="Close capture">×</button><span>STEP 2 OF 2 · ${done}/${maximum} VIEWS</span><span class="scanLiveDot">● LIVE</span></header>
-      <div class="scanCameraWrap"><video id="scanVideo" autoplay muted playsinline></video><div class="scanAim"><i></i></div><div class="scanCameraLabel">${safe(current.label)} · ${passDone}/${perPass}</div></div>
-      <div class="scanCaptureControls"><div class="scanProgressTrack"><i style="width:${Math.round(done / maximum * 100)}%"></i></div><div class="scanInstruction"><b>${safe(current.label)}</b><span>${safe(current.tip)}</span></div>
-        <div class="scanPhaseDots">${phases.map((p, i) => `<span class="${session.phaseCounts[i] >= 4 ? 'done' : i === phase ? 'active' : ''}">${i + 1} ${safe(p.label)} · ${session.phaseCounts[i]}</span>`).join('')}</div>
-        ${phase < phases.length - 1 && passDone >= 6 ? `<button type="button" class="scanPassButton" data-scan-action="next-pass">Move to ${safe(phases[phase + 1].label)} →</button>` : ''}
-        <div class="scanCaptureActions"><button type="button" class="scanSecondary" data-scan-action="undo"${done ? '' : ' disabled'}>Undo last</button><button type="button" class="scanShutter" data-scan-action="capture" aria-label="Capture view"><i></i></button><button type="button" class="scanSecondary" data-scan-action="finish"${canFinish ? '' : ' disabled'}>Review ${canFinish ? 'scan' : `${Math.max(minimum - done, 4 - Math.min(...session.phaseCounts))} more`}</button></div>
+      <header class="scanHead"><button type="button" class="scanBack" data-scan-action="confirm-close" aria-label="Close capture">×</button><span>STEP 2 OF 2 · <b id="scanViewCount">0/${maximum}</b> VIEWS</span><span class="scanLiveDot">● CAMERA</span></header>
+      <div class="scanCameraWrap"><video id="scanVideo" autoplay muted playsinline></video><div class="scanAim"><i></i></div><div class="scanCameraLabel" id="scanCameraLabel"></div></div>
+      <div class="scanCaptureControls"><div class="scanProgressTrack"><i id="scanProgressFill"></i></div><div class="scanInstruction"><b id="scanInstructionTitle"></b><span id="scanInstructionTip"></span></div>
+        <div class="scanAutoStatus" id="scanAutoStatus" role="status" aria-live="polite"></div>
+        <p class="scanError scanCaptureError" id="scanCaptureError" role="alert" hidden></p>
+        <div class="scanPhaseDots" id="scanPhaseDots"></div>
+        <button type="button" class="scanPassButton" id="scanPassButton" data-scan-action="next-pass"></button>
+        <div class="scanCaptureActions"><button type="button" class="scanSecondary" id="scanUndoButton" data-scan-action="undo">Undo</button><button type="button" class="scanAutoButton" id="scanAutoButton" data-scan-action="auto-toggle">Pause</button><button type="button" class="scanSecondary" id="scanFinishButton" data-scan-action="finish"></button></div>
+        <p class="scanAutoHint">Automatically captures about every 2 seconds. Move slowly around the object; pause while repositioning.</p>
       </div></section>`;
   }
 
-  function renderCapture() { host().innerHTML = captureMarkup(); }
+  function updateCaptureUI() {
+    if (!session || !host()) return;
+    const done = session.frames.length, passDone = session.phaseCounts[phase], current = phases[phase];
+    const canFinish = done >= minimum && session.phaseCounts.every(count => count >= 4);
+    const fill = $('#scanProgressFill'), count = $('#scanViewCount'), cameraLabel = $('#scanCameraLabel');
+    const title = $('#scanInstructionTitle'), tip = $('#scanInstructionTip'), dots = $('#scanPhaseDots');
+    const passButton = $('#scanPassButton'), undo = $('#scanUndoButton'), finish = $('#scanFinishButton');
+    if (!fill || !count || !cameraLabel || !title || !tip || !dots || !passButton || !undo || !finish) return;
+    fill.style.width = Math.round(done / maximum * 100) + '%';
+    count.textContent = `${done}/${maximum}`;
+    cameraLabel.textContent = `${current.label} · ${passDone}/${perPass}`;
+    title.textContent = current.label;
+    tip.textContent = current.tip;
+    dots.innerHTML = phases.map((p, i) => `<span class="${session.phaseCounts[i] >= 4 ? 'done' : i === phase ? 'active' : ''}">${i + 1} ${safe(p.label)} · ${session.phaseCounts[i]}</span>`).join('');
+    passButton.hidden = phase >= phases.length - 1;
+    passButton.disabled = passDone < 6;
+    passButton.textContent = phase < phases.length - 1 ? `Move to ${phases[phase + 1].label} →` : '';
+    undo.disabled = done === 0 || autoCaptureBusy;
+    finish.disabled = !canFinish || autoCaptureBusy;
+    finish.textContent = canFinish ? 'Review scan' : `Review · ${Math.max(minimum - done, 4 - Math.min(...session.phaseCounts))} more`;
+    const running = !!autoCaptureTimer;
+    $('#scanAutoStatus').textContent = running ? 'AUTO-CAPTURING · next photo in about 2 seconds' : 'AUTO-CAPTURE PAUSED';
+    $('#scanAutoButton').textContent = running ? 'Pause' : 'Resume';
+    const error = $('#scanCaptureError');
+    if (error) { error.hidden = !session.captureError; error.textContent = session.captureError || ''; }
+  }
+
+  function renderCapture() {
+    host().innerHTML = captureMarkup();
+    updateCaptureUI();
+  }
+
+  function startAutoCapture() {
+    if (!stream || !session || autoCaptureTimer) return;
+    autoCaptureTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') captureFrame();
+    }, autoCaptureMs);
+    updateCaptureUI();
+  }
 
   async function captureFrame() {
+    if (!session || autoCaptureBusy || session.frames.length >= maximum) return;
     const video = $('#scanVideo');
     if (!video || !video.videoWidth) return;
-    if (session.frames.length >= maximum) return renderReview();
-    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
-    const frame = { index: session.frames.length + 1, phase: phases[phase].id, dataUrl, captured: Date.now() };
-    session.frames.push(frame); session.phaseCounts[phase]++; session.updated = Date.now();
-    if (session.phaseCounts[phase] >= perPass && phase < phases.length - 1) phase++;
-    await CAD.store.scanSave(session);
-    if (session.frames.length >= maximum) return renderReview();
-    renderCapture();
-    // Reattach the existing stream after replacing the capture markup.
-    $('#scanVideo').srcObject = stream;
-    $('#scanVideo').play().catch(() => {});
+    autoCaptureBusy = true;
+    updateCaptureUI();
+    try {
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+      const frame = { index: session.frames.length + 1, phase: phases[phase].id, dataUrl, captured: Date.now() };
+      session.frames.push(frame); session.phaseCounts[phase]++; session.updated = Date.now(); session.captureError = '';
+      if (session.phaseCounts[phase] >= perPass && phase < phases.length - 1) phase++;
+      await CAD.store.scanSave(session);
+      if (session.frames.length >= maximum) {
+        stopCamera();
+        return renderReview();
+      }
+    } catch (e) {
+      stopAutoCapture();
+      session.captureError = e && e.message || 'Could not save this camera view.';
+    } finally {
+      autoCaptureBusy = false;
+      updateCaptureUI();
+    }
   }
 
   async function undoFrame() {
@@ -120,8 +172,7 @@
     const frame = session.frames.pop();
     const phaseIndex = phases.findIndex(p => p.id === frame.phase);
     if (phaseIndex >= 0) { session.phaseCounts[phaseIndex] = Math.max(0, session.phaseCounts[phaseIndex] - 1); phase = phaseIndex; }
-    session.updated = Date.now(); await CAD.store.scanSave(session); renderCapture();
-    $('#scanVideo').srcObject = stream; $('#scanVideo').play().catch(() => {});
+    session.updated = Date.now(); await CAD.store.scanSave(session); updateCaptureUI();
   }
 
   function renderReview(error = '') {
@@ -266,16 +317,16 @@
       const action = e.target.closest('[data-scan-action]')?.dataset.scanAction;
       if (action === 'close') close();
       else if (action === 'camera') await startCamera();
-      else if (action === 'capture') await captureFrame();
       else if (action === 'undo') await undoFrame();
-      else if (action === 'next-pass' && session.phaseCounts[phase] >= 6) { phase = Math.min(phase + 1, phases.length - 1); renderCapture(); $('#scanVideo').srcObject = stream; $('#scanVideo').play().catch(() => {}); }
+      else if (action === 'auto-toggle') { if (autoCaptureTimer) stopAutoCapture(); else startAutoCapture(); updateCaptureUI(); }
+      else if (action === 'next-pass' && phase < phases.length - 1 && session.phaseCounts[phase] >= 6) { phase++; updateCaptureUI(); }
       else if (action === 'finish') renderReview(session.frames.length < minimum ? 'Capture at least 18 overlapping views across the low, middle, and high passes.' : '');
       else if (action === 'back-capture') {
         if (!stream) {
           try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
           catch (_) { return renderReview('Camera permission is needed to capture more views.'); }
         }
-        phase = Math.min(2, Math.max(0, session.phaseCounts.findIndex(c => c < perPass))); renderCapture(); $('#scanVideo').srcObject = stream; $('#scanVideo').play().catch(() => {});
+        phase = Math.min(2, Math.max(0, session.phaseCounts.findIndex(c => c < perPass))); renderCapture(); $('#scanVideo').srcObject = stream; $('#scanVideo').play().then(startAutoCapture).catch(() => {});
       }
       else if (action === 'confirm-close') { if (confirm('Keep this capture as a draft?')) close(); }
       else if (action === 'process') await processScan();
