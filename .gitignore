@@ -34,3 +34,5 @@ evals/photos/**/failure_log.jsonl
 evals/photos/**/out/
 
 .worker-jobs-token
+lab/**/.scan-venv/
+.scan-worker/

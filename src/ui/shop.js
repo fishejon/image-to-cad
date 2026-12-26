@@ -69,6 +69,39 @@
     try { localStorage.setItem('image-to-cad.worker', url || ''); } catch (e) { /* ignore */ }
   };
 
+  // A phone can import a workshop access key from the Mac's private QR code.
+  try {
+    const fragment = new URLSearchParams(location.hash.slice(1)), key = fragment.get('worker-key');
+    if (key && /^[a-f0-9]{64}$/.test(key)) {
+      localStorage.setItem('image-to-cad.worker-access', key);
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  } catch (_) { /* storage may be unavailable */ }
+
+  Shop.workerFetch = async function (url, init = {}, promptAccess = true) {
+    if (!/^\/api\/jobs(?:\/|\?|$)/.test(url)) return fetch(url, init);
+    const send = () => {
+      const headers = new Headers(init.headers || {});
+      try {
+        const key = localStorage.getItem('image-to-cad.worker-access');
+        if (key) headers.set('x-worker-access', key);
+      } catch (_) { /* storage may be unavailable */ }
+      return fetch(url, Object.assign({}, init, { headers }));
+    };
+    let response = await send();
+    if (response.status === 401 && promptAccess) {
+      const body = await response.clone().json().catch(() => null);
+      if (body && body.error && body.error.worker_access_required) {
+        const key = (prompt('Enter the workshop access code from your Mac, or scan the QR code shown there.') || '').trim();
+        if (/^[a-f0-9]{64}$/.test(key)) {
+          try { localStorage.setItem('image-to-cad.worker-access', key); } catch (_) { /* ignore */ }
+          response = await send();
+        }
+      }
+    }
+    return response;
+  };
+
   Shop.pingWorker = async function () {
     const base = Shop.workerBase();
     try {
@@ -78,7 +111,7 @@
         Shop.state.workerDetail = r.ok ? 'direct Worker URL' : ('health HTTP ' + r.status);
         return r.ok;
       }
-      const r = await fetch('/api/jobs', { cache: 'no-store' });
+      const r = await Shop.workerFetch('/api/jobs', { cache: 'no-store' }, false);
       if (r.status === 503) {
         Shop.state.workerOnline = false;
         Shop.state.workerDetail = 'WORKER_JOBS_URL unset on server';
@@ -362,7 +395,7 @@
   };
 
   Shop.fetchJson = async function (path, init) {
-    const r = await fetch(Shop.jobsUrl(path), Object.assign({ cache: 'no-store' }, init || {}));
+    const r = await Shop.workerFetch(Shop.jobsUrl(path), Object.assign({ cache: 'no-store' }, init || {}));
     const text = await r.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = { raw: text }; }
@@ -498,7 +531,7 @@
   };
 
   Shop.fetchArtifactJson = async function (jobId, name) {
-    const r = await fetch(Shop.artifactUrl(jobId, name), { cache: 'no-store' });
+    const r = await Shop.workerFetch(Shop.artifactUrl(jobId, name), { cache: 'no-store' });
     if (!r.ok) throw new Error('artifact ' + name + ' HTTP ' + r.status);
     return r.json();
   };

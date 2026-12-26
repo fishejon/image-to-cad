@@ -243,7 +243,7 @@
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 55000);
         try {
-          response = await fetch(url, body
+          response = await CAD.shop.workerFetch(url, body
             ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal }
             : { cache: 'no-store', signal: controller.signal });
           data = (response.headers.get('content-type') || '').includes('json') ? await response.json() : null;
@@ -329,7 +329,7 @@
   async function loadMesh(canvas) {
     if (!session.jobId || !g.THREE || !THREE.PLYLoader || !THREE.OrbitControls) return;
     const url = jobUrl(session.jobId, '/artifacts/scan_mesh.ply');
-    const response = await fetch(url, { cache: 'no-store' });
+    const response = await CAD.shop.workerFetch(url, { cache: 'no-store' });
     if (!response.ok) throw new Error('Scan mesh download failed');
     const buffer = await response.arrayBuffer();
     const loader = new THREE.PLYLoader();

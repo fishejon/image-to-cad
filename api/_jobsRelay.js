@@ -50,8 +50,17 @@ async function relayJobs(req, res, suffix) {
   res.setHeader('vary', 'origin');
   if (req.method === 'OPTIONS') {
     res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
-    res.setHeader('access-control-allow-headers', 'content-type, authorization, x-jobs-token');
+    res.setHeader('access-control-allow-headers', 'content-type, authorization, x-jobs-token, x-worker-access');
     return res.status(204).end();
+  }
+  const accessKey = (process.env.WORKER_ACCESS_KEY || '').trim();
+  if (accessKey) {
+    const supplied = String((req.headers && req.headers['x-worker-access']) || '');
+    const crypto = require('crypto');
+    const digest = value => crypto.createHash('sha256').update(value).digest();
+    if (!supplied || !crypto.timingSafeEqual(digest(accessKey), digest(supplied))) {
+      return res.status(401).json({ error: { message: 'Connect this browser to your workshop worker.', worker_access_required: true } });
+    }
   }
   const base = (process.env.WORKER_JOBS_URL || '').trim().replace(/\/+$/, '');
   if (!base) {
