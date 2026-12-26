@@ -176,9 +176,51 @@
   }
 
   function renderReview(error = '') {
-    stopCamera(); session.status = 'ready'; session.updated = Date.now(); CAD.store.scanSave(session).catch(() => {});
+    stopCamera(); if (session.status === 'capturing') session.status = 'ready'; session.updated = Date.now(); CAD.store.scanSave(session).catch(() => {});
     const thumbs = session.frames.map((f, i) => `<div class="scanThumb"><img src="${f.dataUrl}" alt="Captured view ${i + 1}"><span>${i + 1} · ${safe(f.phase)}</span></div>`).join('');
-    host().innerHTML = `<section class="scanScreen scanReviewScreen"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="back-capture" aria-label="Back to camera">←</button><span>REVIEW YOUR CAPTURE</span><span></span></header><div class="scanReviewBody"><p class="scanKicker">${session.frames.length} CAMERA VIEWS</p><h1>Ready to make<br><em>a 3D scan?</em></h1><p class="scanLead">The worker will align the views, mask much of the background, and create an experimental surface mesh. Review its scale and geometry before using it to plan a build.</p><div class="scanFrameGrid">${thumbs}</div><div class="scanScaleSummary"><b>Scale reference</b><span>${safe(session.scaleValue)} ${safe(session.scaleUnit)} · ${safe(session.scaleSpan)} span</span></div>${error ? `<p class="scanError" role="alert">${safe(error)}</p>` : ''}<button type="button" class="scanPrimary" data-scan-action="process">Process scan · ${session.frames.length} views</button><button type="button" class="scanSecondary full" data-scan-action="back-capture">Capture more views</button><p class="scanPrivacy">Approximate photogrammetry output. The mesh is a reference for CAD review, not a verified cut plan.</p></div></section>`;
+    host().innerHTML = `<section class="scanScreen scanReviewScreen"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="close" aria-label="Close review">×</button><span>REVIEW YOUR CAPTURE</span><span></span></header><div class="scanReviewBody"><p class="scanKicker">${session.frames.length} CAMERA VIEWS</p><h1>Ready to make<br><em>a 3D scan?</em></h1><p class="scanLead">The worker will align the views, mask much of the background, and create an experimental surface mesh. Review its scale and geometry before using it to plan a build.</p><div class="scanFrameGrid">${thumbs}</div><div class="scanScaleSummary"><b>Scale reference</b><span>${safe(session.scaleValue)} ${safe(session.scaleUnit)} · ${safe(session.scaleSpan)} span</span></div>${error ? `<p class="scanError" role="alert">${safe(error)} Your photos are saved on this device.</p>` : ''}<button type="button" class="scanPrimary" data-scan-action="process">${session.jobId && session.status !== 'failed' ? 'Resume scan' : 'Process scan'} · ${session.frames.length} views</button><button type="button" class="scanSecondary full" data-scan-action="save-photos">Save photos to Files</button><button type="button" class="scanSecondary full" data-scan-action="back-capture">Capture more views</button><p class="scanPrivacy">Approximate photogrammetry output. The mesh is a reference for CAD review, not a verified cut plan.</p></div></section>`;
+  }
+
+  function savePhotos() {
+    // Store JPEGs without compression in a standard ZIP, entirely on the device.
+    try {
+      const encoder = new TextEncoder(), entries = session.frames.map((frame, i) => {
+        const binary = atob(frame.dataUrl.split(',')[1]);
+        return { name: `frame_${String(i + 1).padStart(4, '0')}.jpg`, data: Uint8Array.from(binary, c => c.charCodeAt(0)) };
+      });
+      entries.push({ name: 'scan.json', data: encoder.encode(JSON.stringify({
+        name: session.name, scale_mm: session.scaleMm, scale_span: session.scaleSpan,
+        phases: session.frames.map(f => f.phase)
+      }, null, 2)) });
+      const crc32 = bytes => {
+        let crc = 0xffffffff;
+        for (const byte of bytes) {
+          crc ^= byte;
+          for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      };
+      const local = [], central = []; let offset = 0, centralSize = 0;
+      for (const entry of entries) {
+        const name = encoder.encode(entry.name), size = entry.data.length, crc = crc32(entry.data);
+        const header = new Uint8Array(30), h = new DataView(header.buffer);
+        h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(12, 0x21, true);
+        h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+        const record = new Uint8Array(46), c = new DataView(record.buffer);
+        c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(14, 0x21, true);
+        c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+        local.push(header, name, entry.data); central.push(record, name);
+        offset += header.length + name.length + size; centralSize += record.length + name.length;
+      }
+      const end = new Uint8Array(22), e = new DataView(end.buffer);
+      e.setUint32(0, 0x06054b50, true); e.setUint16(8, entries.length, true); e.setUint16(10, entries.length, true);
+      e.setUint32(12, centralSize, true); e.setUint32(16, offset, true);
+      const url = URL.createObjectURL(new Blob([...local, ...central, end], { type: 'application/zip' }));
+      const link = document.createElement('a'); link.href = url;
+      link.download = (session.name.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '') || 'scan') + '-photos.zip';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { alert('Could not save the photo archive on this device. ' + (err.message || '')); }
   }
 
   function renderProcessing(text = 'Preparing scan job…', progress = 0) {
@@ -193,17 +235,46 @@
     return (base ? base + '/jobs' : '/api/jobs') + '/' + encodeURIComponent(jobId) + suffix;
   }
   async function request(url, body) {
-    const response = await fetch(url, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
-    const data = (response.headers.get('content-type') || '').includes('json') ? await response.json() : null;
-    if (!response.ok) throw new Error((data && (data.error && (data.error.message || data.error) || data.message)) || `Worker request failed (${response.status})`);
-    return data;
+    // Frame uploads are idempotent on the worker. Job creation is not.
+    const retryable = !body || /\/(frames|run)$/.test(url);
+    for (let attempt = 0; ; attempt++) {
+      let response, data, error;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 55000);
+        try {
+          response = await fetch(url, body
+            ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal }
+            : { cache: 'no-store', signal: controller.signal });
+          data = (response.headers.get('content-type') || '').includes('json') ? await response.json() : null;
+        } finally { clearTimeout(timer); }
+        if (response.ok) return data;
+        error = new Error((data && (data.error && (data.error.message || data.error) || data.message)) || `Worker request failed (${response.status})`);
+        error.status = response.status;
+      } catch (e) {
+        error = new Error('The connection to the scan worker was interrupted.');
+      }
+      const transient = !error.status || [502, 503, 504].includes(error.status);
+      if (!retryable || !transient || attempt >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, [1200, 3000, 7000][attempt]));
+    }
   }
 
   async function processScan() {
     if (session.frames.length < minimum) return renderReview('Capture at least 18 overlapping views before processing.');
+    let stage = session.status === 'processing' ? 'processing' : 'uploading';
+    let reconstructionFailed = false;
     try {
       const resumeExistingJob = session.status === 'processing' && !!session.jobId;
-      if (session.status === 'failed') { session.jobId = null; session.uploadedFrames = 0; }
+      if (session.status === 'failed') {
+        // Older versions marked connection failures as failed jobs too.
+        if (session.jobId && /worker relay failed|fetch failed|connection .*interrupted/i.test(session.error || '')) {
+          session.status = 'uploading';
+        } else {
+          session.jobId = null; session.uploadedFrames = 0;
+        }
+      }
+      session.error = '';
       if (!session.jobId) {
         session.status = 'uploading'; session.updated = Date.now(); await CAD.store.scanSave(session);
         renderProcessing('Preparing scan job…', 0.03);
@@ -225,7 +296,7 @@
           if (document.body.classList.contains('scan-open')) renderProcessing(`Uploading camera views · ${session.uploadedFrames} of ${session.frames.length}`, 0.08 + 0.25 * Math.min(1, session.uploadedFrames / session.frames.length));
         }
         await request(jobUrl(session.jobId, '/run'), { async: true, mode: 'scan' });
-        session.status = 'processing'; await CAD.store.scanSave(session);
+        stage = 'processing'; session.status = 'processing'; await CAD.store.scanSave(session);
       }
       renderProcessing('Checking scan job…', 0.35);
       let lastStatus = '';
@@ -241,11 +312,16 @@
           session.status = 'ready'; session.result = job.result || null; session.updated = Date.now();
           await CAD.store.scanSave(session); if (document.body.classList.contains('scan-open')) return renderResult(); return;
         }
-        if (job && job.status === 'failed') throw new Error(job.error || 'The scan worker could not reconstruct these views.');
+        if (job && job.status === 'failed') {
+          reconstructionFailed = true;
+          throw new Error(job.error || 'The scan worker could not reconstruct these views.');
+        }
       }
       throw new Error('The scan is still running. Reopen Scans to check its status.');
     } catch (e) {
-      session.status = session.jobId ? 'failed' : 'ready'; session.error = e.message; session.updated = Date.now(); await CAD.store.scanSave(session);
+      if (e.status === 404 && session.jobId) { session.jobId = null; session.uploadedFrames = 0; }
+      session.status = session.jobId ? (reconstructionFailed ? 'failed' : stage) : 'ready';
+      session.error = e.message; session.updated = Date.now(); await CAD.store.scanSave(session);
       if (document.body.classList.contains('scan-open')) renderReview(e.message);
     }
   }
@@ -422,6 +498,7 @@
       }
       else if (action === 'confirm-close') { if (confirm('Keep this capture as a draft?')) close(); }
       else if (action === 'process') await processScan();
+      else if (action === 'save-photos') savePhotos();
       else if (action === 'background' || action === 'home') { close(); setRoute('home'); }
       else if (action === 'use') { close(); if (routeCallbacks.use) routeCallbacks.use(session); }
       else if (action === 'new') Scan.open();

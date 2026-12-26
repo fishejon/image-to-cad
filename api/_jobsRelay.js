@@ -53,7 +53,7 @@ async function relayJobs(req, res, suffix) {
     res.setHeader('access-control-allow-headers', 'content-type, authorization, x-jobs-token');
     return res.status(204).end();
   }
-  const base = (process.env.WORKER_JOBS_URL || '').replace(/\/$/, '');
+  const base = (process.env.WORKER_JOBS_URL || '').trim().replace(/\/+$/, '');
   if (!base) {
     return res.status(503).json({
       error: {
@@ -73,7 +73,7 @@ async function relayJobs(req, res, suffix) {
   }
   try {
     const target = workerTarget(req, suffix, base);
-    const init = { method: req.method, headers: workerHeaders() };
+    const init = { method: req.method, headers: workerHeaders(), signal: AbortSignal.timeout(45000) };
     if (req.method === 'POST') init.body = await readBody(req);
     const r = await fetch(target, init);
     if (r.status === 401 || r.status === 403) {
@@ -95,7 +95,12 @@ async function relayJobs(req, res, suffix) {
     if (cd) res.setHeader('content-disposition', cd);
     return res.send(buf);
   } catch (e) {
-    return res.status(502).json({ error: { message: 'worker relay failed: ' + (e && e.message) } });
+    const code = e && (e.cause && e.cause.code || e.code || e.name);
+    const detail = code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'The worker address could not be resolved.'
+      : code === 'ECONNREFUSED' ? 'The worker refused the connection.'
+      : code === 'TimeoutError' || code === 'UND_ERR_CONNECT_TIMEOUT' ? 'The worker connection timed out.'
+      : 'The worker could not be reached.';
+    return res.status(502).json({ error: { message: detail + ' Check the worker service and Vercel worker URL, then retry.' } });
   }
 }
 
