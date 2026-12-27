@@ -391,7 +391,8 @@
     path = path || '';
     const root = Shop.apiRoot();
     if (root) return root + (path.startsWith('/jobs') ? path : '/jobs' + path);
-    return '/api/jobs' + (path === '/jobs' || path === '' ? '' : path.replace(/^\/jobs/, ''));
+    const suffix = path.replace(/^\/jobs\/?/, '').replace(/^\//, '');
+    return '/api/jobs' + (suffix ? '?workerPath=' + encodeURIComponent(suffix.split('/').map(decodeURIComponent).join('/')) : '');
   };
 
   Shop.fetchJson = async function (path, init) {

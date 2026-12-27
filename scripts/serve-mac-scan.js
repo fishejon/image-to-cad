@@ -16,11 +16,15 @@ http.createServer(async (req, res) => {
       req.headers['sec-fetch-site'] === 'cross-site') {
     return send(res, 403, { error: 'Local browser access only' });
   }
-  let pathname;
-  try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+  let pathname, url;
+  try { url = new URL(req.url, 'http://localhost'); pathname = decodeURIComponent(url.pathname); }
   catch (_) { return send(res, 400, { error: 'Invalid URL' }); }
   if (/^\/api\/jobs(?:\/|$)/.test(pathname)) {
     if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'Method not allowed' });
+    const workerPath = url.searchParams.get('workerPath');
+    if (workerPath && (!/^[A-Za-z0-9_-]+(?:\/(?:frames|run|resume|artifacts(?:\/[A-Za-z0-9._ -]+)?))?$/.test(workerPath) || workerPath.includes('..'))) {
+      return send(res, 400, { error: 'Invalid worker path' });
+    }
     try {
       const token = fs.readFileSync(path.join(root, '.scan-worker/worker-token'), 'utf8').trim();
       const chunks = []; let size = 0;
@@ -29,7 +33,8 @@ http.createServer(async (req, res) => {
         if (size > 4 * 1024 * 1024) return send(res, 413, { error: 'Request too large' });
         chunks.push(chunk);
       }
-      const response = await fetch('http://127.0.0.1:8787/jobs' + pathname.slice('/api/jobs'.length), {
+      const suffix = workerPath ? '/' + workerPath.split('/').map(encodeURIComponent).join('/') : pathname.slice('/api/jobs'.length);
+      const response = await fetch('http://127.0.0.1:8787/jobs' + suffix, {
         method: req.method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
         body: req.method === 'POST' ? Buffer.concat(chunks) : undefined, signal: AbortSignal.timeout(45000)
       });

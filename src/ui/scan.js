@@ -275,12 +275,12 @@
     try { return (CAD.shop && CAD.shop.workerBase ? CAD.shop.workerBase() : '').replace(/\/$/, ''); } catch (_) { return ''; }
   }
   function jobUrl(jobId, suffix = '') {
-    const base = workerBase();
-    return (base ? base + '/jobs' : '/api/jobs') + '/' + encodeURIComponent(jobId) + suffix;
+    return CAD.shop.jobsUrl('/jobs/' + encodeURIComponent(jobId) + suffix);
   }
   async function request(url, body) {
     // Frame uploads are idempotent on the worker. Job creation is not.
-    const retryable = !body || /\/(frames|run)$/.test(url);
+    const workerPath = new URL(url, location.href).searchParams.get('workerPath') || url;
+    const retryable = !body || /\/(frames|run)$/.test(workerPath);
     for (let attempt = 0; ; attempt++) {
       let response, data, error;
       try {
