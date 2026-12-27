@@ -2124,13 +2124,53 @@ async function mobileRenderRoute(route) {
   mobileHome.dataset.route = 'designs';
   mobileHome.innerHTML = `<div class="mobileHomeScroll"><p class="mobileEyebrow">YOUR WORKSHOP LIBRARY</p><h1>Your <em>designs</em></h1><p class="mobileIntro">Open a saved model to review dimensions, parts, and shop lists.</p>${mobileDesignListHtml()}</div>`;
 }
-function startDesignFromScan(scan) {
+async function selectScanReferenceViews(frames) {
+  // Work at thumbnail size and decode one photo at a time on phones.
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 48;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return frames.slice(0, 4);
+  const candidates = [];
+  for (const frame of frames) {
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = frame.dataUrl; });
+      ctx.drawImage(img, 0, 0, 48, 48);
+      const rgba = ctx.getImageData(0, 0, 48, 48).data, gray = new Float32Array(48 * 48);
+      let mean = 0, detail = 0;
+      for (let i = 0; i < gray.length; i++) { gray[i] = (rgba[4*i] + 2*rgba[4*i+1] + rgba[4*i+2]) / 4; mean += gray[i]; }
+      mean /= gray.length;
+      for (let y = 1; y < 47; y++) for (let x = 1; x < 47; x++) {
+        const i = y * 48 + x; detail += Math.abs(4*gray[i] - gray[i-1] - gray[i+1] - gray[i-48] - gray[i+48]);
+      }
+      for (let i = 0; i < gray.length; i++) gray[i] -= mean;
+      candidates.push({ frame, gray, detail: detail / (46*46) });
+    } catch (_) { /* Keep selecting from the remaining saved photos. */ }
+  }
+  if (!candidates.length) return frames.slice(0, 4);
+  const maxDetail = Math.max(1, ...candidates.map(c => c.detail)), selected = [];
+  while (selected.length < 4 && candidates.length) {
+    let best = 0, bestScore = -Infinity;
+    candidates.forEach((c, i) => {
+      const novelty = selected.length ? Math.min(...selected.map(s => {
+        let delta = 0; for (let j = 0; j < c.gray.length; j++) delta += Math.abs(c.gray[j] - s.gray[j]);
+        return delta / c.gray.length / 40;
+      })) : 0;
+      const newPhase = selected.length && !selected.some(s => s.frame.phase === c.frame.phase) ? 0.4 : 0;
+      const primary = !selected.length && c.frame.phase === 'middle' ? 0.2 : 0;
+      const score = c.detail / maxDetail + Math.min(1, novelty) + newPhase + primary;
+      if (score > bestScore) { bestScore = score; best = i; }
+    });
+    selected.push(candidates.splice(best, 1)[0]);
+  }
+  return selected.map(c => c.frame);
+}
+async function startDesignFromScan(scan) {
   const frames = scan && scan.frames || [];
-  const chosen = ['low', 'middle', 'high'].map(phase => frames.find(f => f.phase === phase)).filter(Boolean);
-  if (frames.length && chosen.length < 4) chosen.push(frames[Math.floor(frames.length * .72)] || frames[frames.length - 1]);
+  toast('Selecting clear, varied views from your saved photos…');
+  const chosen = await selectScanReferenceViews(frames);
   newDesign();
   const st = CAD.shop.state;
-  st.photos = chosen.slice(0, 4).map((f, i) => ({ url: f.dataUrl, role: ['front', 'side', 'rear', 'detail'][i] }));
+  st.photos = chosen.slice(0, 4).map((f, i) => ({ url: f.dataUrl, role: i === 0 ? 'front' : 'detail' }));
   // A scan's PCA principal span is not guaranteed to mean furniture width,
   // depth, or height. Preserve the scale as evidence without assigning an axis.
   st.noSize = !scan.scaleDimension;
@@ -2139,10 +2179,10 @@ function startDesignFromScan(scan) {
   else if (scan.scaleDimension === 'h') st.knownSize = { hMm: scan.scaleMm, hLabel: `${scan.scaleValue} ${scan.scaleUnit}` };
   const report = scan.result || {};
   st.referenceNotes = [
-    `Source: user-created phone photogrammetry scan “${scan.name}” (${frames.length} captured views).`,
-    `User scale reference: ${scan.scaleValue} ${scan.scaleUnit} assigned to the ${scan.scaleSpan} principal span in the scan. This is a PCA mesh span, not a confirmed furniture width, depth, or height.`,
+    `Source: user-created phone capture “${scan.name}” (${frames.length} saved views). Selected views have unverified angles.`,
+    `User scale reference: ${scan.scaleValue} ${scan.scaleUnit} for the ${scan.scaleSpan} overall span. Confirm which furniture dimension it represents.`,
     report.approximate_bounds_mm ? `Approximate reconstructed spans: ${report.approximate_bounds_mm.map(n => Math.round(n) + ' mm').join(' × ')}.` : '',
-    'Use the scan views and scale as evidence. Confirm overall dimensions and hidden construction. This first CAD draft uses the selected source views and scan measurements; the mesh is not yet automatically segmented into woodworking parts.'
+    'Use the selected photos as visual evidence. Confirm overall dimensions and hidden construction. This CAD draft has no verified scan-derived part dimensions.'
   ].filter(Boolean).join('\n');
   S.ai.img = st.photos[0] && st.photos[0].url || null;
   S.aiPanel = 'create'; S.shopScreen = 'intake';

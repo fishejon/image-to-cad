@@ -123,6 +123,7 @@ def main():
     phone_code(access_key)
     env = os.environ.copy()
     env.update(WORKER_JOBS_TOKEN=worker_token, FURNITURE_CAD_REQUIRE_AUTH="1")
+    env["PYTHONPATH"] = str(ROOT / "lab/furniture_cad/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     key = local_api_key()
     if key:
         env["ANTHROPIC_API_KEY"] = key

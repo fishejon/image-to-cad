@@ -61,45 +61,120 @@ def reconstruct_scan(
     masks_ready = False
     mask_note = "Background masks were unavailable; the scan may include room surfaces."
     try:
-        from io import BytesIO
-        from PIL import Image
-        from rembg import new_session, remove
+        missing = [path for path in image_paths if not (masks_dir / f"{path.name}.png").is_file()]
+        if missing:
+            from io import BytesIO
+            from PIL import Image
+            from rembg import new_session, remove
 
-        session = new_session("u2netp")
-        for index, image_path in enumerate(image_paths):
-            mask_bytes = remove(image_path.read_bytes(), session=session, only_mask=True)
-            with Image.open(BytesIO(mask_bytes)) as mask:
-                mask.convert("L").save(masks_dir / f"{image_path.name}.png")
-            report(0.08 + 0.16 * ((index + 1) / len(image_paths)), "Removing background from views")
+            session = new_session("u2netp")
+            for index, image_path in enumerate(missing):
+                mask_bytes = remove(image_path.read_bytes(), session=session, only_mask=True)
+                with Image.open(BytesIO(mask_bytes)) as mask:
+                    mask.convert("L").save(masks_dir / f"{image_path.name}.png")
+                report(0.08 + 0.16 * ((index + 1) / len(missing)), "Removing background from views")
         masks_ready = True
         mask_note = "Foreground masks were applied during feature matching."
     except Exception as exc:
         mask_note = f"Background removal was skipped ({type(exc).__name__}); review stray geometry."
+
+    if not masks_ready:
+        raise RuntimeError("Background removal was unavailable. Your saved photos can still be used to make an approximate CAD draft.")
 
     report(0.28, "Finding shared details across views")
     reader = pycolmap.ImageReaderOptions()
     if masks_ready:
         reader.mask_path = masks_dir
     device = pycolmap.Device.cpu
-    pycolmap.extract_features(database, image_dir, reader_options=reader, device=device)
-    pycolmap.match_exhaustive(database, device=device)
+    features = pycolmap.FeatureExtractionOptions()
+    features.num_threads = 4
+    matching = pycolmap.FeatureMatchingOptions()
+    matching.num_threads = 4
+    pycolmap.extract_features(database, image_dir, reader_options=reader, extraction_options=features, device=device)
+    pycolmap.match_exhaustive(database, matching_options=matching, device=device)
 
     report(0.58, "Solving camera positions")
-    reconstructions = pycolmap.incremental_mapping(database, image_dir, sparse_dir)
-    if not reconstructions:
-        raise RuntimeError(
-            "The camera views did not align. Capture clearer overlapping views with visible wood grain, edges, or other surface detail."
-        )
-    reconstruction = max(reconstructions.values(), key=lambda model: len(model.points3D))
+    try:
+        incremental = pycolmap.IncrementalPipelineOptions()
+        incremental.num_threads = 4
+        reconstructions = pycolmap.incremental_mapping(database, image_dir, sparse_dir, options=incremental)
+    except RuntimeError:
+        reconstructions = {}
+    reconstruction = max(reconstructions.values(), key=lambda model: len(model.points3D), default=None)
+    method = "COLMAP sparse reconstruction + Poisson surface estimate"
+    foreground = None
+    if reconstruction is None or len(reconstruction.reg_image_ids()) < 8 or len(reconstruction.points3D) < 120:
+        # Masking before matching can remove the very features needed to locate
+        # cameras. Try the full images, then retain only tracks on the object.
+        report(0.60, "Trying alignment with the full saved photos")
+        reconstruction = None
+        if masks_ready:
+            try:
+                from PIL import Image
+
+                full = root / "scan" / "colmap-full"
+                full.mkdir(parents=True, exist_ok=True)
+                full_sparse = full / "sparse"
+                full_sparse.mkdir(exist_ok=True)
+                full_reader = pycolmap.ImageReaderOptions()
+                full_reader.default_focal_length_factor = 0.85
+                features = pycolmap.FeatureExtractionOptions()
+                features.num_threads = 4
+                matching = pycolmap.FeatureMatchingOptions()
+                matching.num_threads = 4
+                full_db = full / "database.db"
+                pycolmap.extract_features(full_db, image_dir, camera_mode=pycolmap.CameraMode.SINGLE,
+                                          reader_options=full_reader, extraction_options=features, device=device)
+                pycolmap.match_exhaustive(full_db, matching_options=matching, device=device)
+                options = pycolmap.GlobalPipelineOptions()
+                options.num_threads = 4
+                options.mapper.global_positioning.use_gpu = False
+                options.mapper.bundle_adjustment.ceres.use_gpu = False
+                models = pycolmap.global_mapping(full_db, image_dir, full_sparse, options=options)
+                for model in sorted(models.values(), key=lambda m: len(m.points3D), reverse=True):
+                    if len(model.reg_image_ids()) < 8:
+                        continue
+                    masks = {}
+                    for image_id, image in model.images.items():
+                        with Image.open(masks_dir / (image.name + ".png")) as mask:
+                            masks[image_id] = np.asarray(mask.convert("L")) > 100
+                    kept = []
+                    for point in model.points3D.values():
+                        votes = 0
+                        for item in point.track.elements:
+                            x, y = map(int, model.images[item.image_id].points2D[item.point2D_idx].xy)
+                            mask = masks[item.image_id]
+                            if 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]:
+                                votes += 1
+                        if votes >= 2 and votes >= 0.5 * len(point.track.elements):
+                            kept.append(point)
+                    if len(kept) < 120:
+                        continue
+                    xyz = np.asarray([p.xyz for p in kept])
+                    center = np.median(xyz, axis=0)
+                    radius = np.percentile(np.linalg.norm(xyz - center, axis=1), 90)
+                    cameras = np.asarray([im.cam_from_world().inverse().translation for im in model.images.values()])
+                    distances = np.linalg.norm(cameras - center, axis=1)
+                    # Reject unstable camera solutions before producing a surface.
+                    if radius <= 1e-8 or np.median(distances) > 30 * radius or np.percentile(distances, 90) > 4 * max(np.median(distances), 1e-8):
+                        continue
+                    reconstruction, foreground = model, kept
+                    method = "Full-photo COLMAP alignment, foreground tracks + Poisson surface estimate"
+                    break
+            except (RuntimeError, ValueError, OSError, AttributeError):
+                reconstruction = None
+    if reconstruction is None:
+        raise RuntimeError("The saved views could not be aligned into a reliable object surface. You can make an approximate CAD draft from the saved photos without capturing again.")
     registered = len(reconstruction.reg_image_ids())
-    if registered < 8 or len(reconstruction.points3D) < 120:
-        raise RuntimeError(
-            f"Only {registered} views and {len(reconstruction.points3D)} surface points aligned. "
-            "Capture more overlapping views with steady distance and good detail."
-        )
     reconstruction.extract_colors_for_all_images(image_dir)
     sparse_ply = root / "scan_sparse.ply"
-    reconstruction.export_PLY(sparse_ply)
+    if foreground is None:
+        reconstruction.export_PLY(sparse_ply)
+    else:
+        cloud = o3d.geometry.PointCloud()
+        cloud.points = o3d.utility.Vector3dVector(np.asarray([p.xyz for p in foreground]))
+        cloud.colors = o3d.utility.Vector3dVector(np.asarray([p.color for p in foreground], dtype=float) / 255.0)
+        o3d.io.write_point_cloud(str(sparse_ply), cloud)
 
     report(0.76, "Building the scan surface")
     cloud = o3d.io.read_point_cloud(str(sparse_ply))
@@ -148,7 +223,7 @@ def reconstruct_scan(
         "ok": True,
         "kind": "phone-photogrammetry-preview",
         "quality": "experimental",
-        "method": "COLMAP sparse reconstruction + Poisson surface estimate",
+        "method": method,
         "frames_total": len(image_paths),
         "frames_registered": registered,
         "sparse_points": int(len(scaled.points)),
