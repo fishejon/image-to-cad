@@ -282,7 +282,9 @@
           task: 'scan', prompt: 'Build a reviewable surface scan from the uploaded phone frames.',
           scan: { name: session.name, scale_mm: session.scaleMm, scale_span: session.scaleSpan, frames_total: session.frames.length }
         });
-        session.jobId = started && started.job && started.job.id;
+        // The worker returns a job directly on creation. Some relays wrap it.
+        const createdJob = started && (started.job || started);
+        session.jobId = createdJob && createdJob.id;
         session.uploadedFrames = 0;
         if (!session.jobId) throw new Error('The scan worker did not return a job id');
         await CAD.store.scanSave(session);
