@@ -11,7 +11,7 @@
     { id: 'high', label: 'High pass', tip: 'Move above the object and angle down to capture the top and upper edges.' }
   ];
   const perPass = 12, minimum = 18, maximum = perPass * phases.length, autoCaptureMs = 1800;
-  let session = null, stream = null, phase = 0, routeCallbacks = {}, setupDraft = {}, autoCaptureTimer = null, autoCaptureBusy = false;
+  let session = null, stream = null, phase = 0, routeCallbacks = {}, setupDraft = {}, autoCaptureTimer = null, autoCaptureBusy = false, videoImportToken = 0;
   const host = () => $('#scanFlow');
 
   function stopAutoCapture() {
@@ -24,6 +24,7 @@
     stream = null;
   }
   function close() {
+    videoImportToken++;
     stopCamera();
     const canvas = $('#scanViewer'); if (canvas && canvas._disposeScan) canvas._disposeScan();
     document.body.classList.remove('scan-open');
@@ -46,20 +47,26 @@
       <header class="scanHead"><button type="button" class="scanBack" data-scan-action="close" aria-label="Close capture">×</button><span>PHONE SCAN · STEP 1 OF 2</span><span></span></header>
       <div class="scanSetupBody"><p class="scanKicker">CAPTURE A REAL OBJECT</p><h1>Walk around it.<br><em>We’ll build the scan.</em></h1>
         <p class="scanLead">Keep the object still. Capture overlapping views from low, middle, and high angles. More surface detail and even light help the scan lock together.</p>
-        <div class="scanRequirements"><b>Before you begin</b><ul><li>Move around the object; don’t only turn in place.</li><li>Keep the camera about the same distance away.</li><li>Avoid glare, motion blur, and plain featureless surfaces.</li><li>Enter one real measurement so the scan has a scale.</li></ul></div>
+        <div class="scanRequirements"><b>For an easier video capture</b><ul><li>Record a slow 30–60 second walk around the stationary object.</li><li>Make a low, middle, and high pass. Keep the whole object in frame and use 1× zoom.</li><li>Use even light and avoid sudden movement or glare.</li><li>Enter one known end-to-end measurement to set scale.</li></ul></div>
         <label class="scanFieldLabel" for="scanName">Scan name</label><input class="scanField" id="scanName" maxlength="60" placeholder="e.g. Hallway console" value="${safe(session && session.name || setupDraft.name || '')}">
         <label class="scanFieldLabel" for="scanScale">Known overall measurement</label><div class="scanScaleRow"><input class="scanField" id="scanScale" type="number" min="1" step="any" inputmode="decimal" placeholder="e.g. 48" value="${safe(setupDraft.scale || '')}"><select class="scanField" id="scanUnit" aria-label="Measurement units"><option value="in"${setupDraft.unit !== 'mm' ? ' selected' : ''}>inches</option><option value="mm"${setupDraft.unit === 'mm' ? ' selected' : ''}>mm</option></select></div>
         <label class="scanFieldLabel" for="scanSpan">Which overall span is that measurement?</label><select class="scanField" id="scanSpan"><option value="longest"${setupDraft.span !== 'middle' && setupDraft.span !== 'shortest' ? ' selected' : ''}>Longest span</option><option value="middle"${setupDraft.span === 'middle' ? ' selected' : ''}>Middle span</option><option value="shortest"${setupDraft.span === 'shortest' ? ' selected' : ''}>Shortest span</option></select><p class="scanPrivacy">A span is an end-to-end dimension. Choose whether your measurement matches the longest, middle, or shortest dimension. The scan uses it to set scale.</p>
         ${error ? `<p class="scanError" role="alert">${safe(error)}</p>` : ''}
-        <button type="button" class="scanPrimary" data-scan-action="camera">Open camera</button><p class="scanPrivacy">Photos are sent to your Image → CAD scan worker only after you choose Process scan.</p>
+        <button type="button" class="scanPrimary" data-scan-action="camera">Open camera</button><button type="button" class="scanSecondary full" data-scan-action="choose-video">Choose walk-around video</button><input type="file" id="scanVideoFile" accept="video/*" hidden><p class="scanPrivacy">Record a slow walk around the object at low, middle, and high angles using your phone camera. The app selects frames on this device. Photos are sent to the worker only after you choose Process scan.</p>
       </div></section>`;
   }
 
-  async function startCamera() {
+  function readSetup() {
     const value = Number($('#scanScale').value), unit = $('#scanUnit').value;
     setupDraft = { name: $('#scanName').value, scale: $('#scanScale').value, unit, span: $('#scanSpan').value };
     const mm = value * (unit === 'in' ? 25.4 : 1);
-    if (!Number.isFinite(mm) || mm < 25 || mm > 12000) return renderSetup('Enter a known measurement between 1 inch and about 39 feet.');
+    if (!Number.isFinite(mm) || mm < 25 || mm > 12000) { renderSetup('Enter a known measurement between 1 inch and about 39 feet.'); return null; }
+    return { value, unit, mm, span: setupDraft.span, name: setupDraft.name.trim() || 'Untitled scan' };
+  }
+
+  async function startCamera() {
+    const setup = readSetup(); if (!setup) return;
+    const { value, unit, mm } = setup;
     if (location.protocol === 'file:') return renderSetup('Open the hosted HTTPS site or run the app on localhost. A file preview cannot reach the scan-processing worker.');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return renderSetup('This browser does not provide live camera capture. Open the hosted HTTPS site in Safari or Chrome.');
     try {
@@ -81,6 +88,77 @@
     } catch (e) {
       stopCamera();
       renderSetup(e && e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow camera access for this site, then try again.' : 'Could not open the camera. Check that another app is not using it, then try again.');
+    }
+  }
+
+  function videoEvent(video, event, timeout = 20000) {
+    return new Promise((resolve, reject) => {
+      const clean = () => { clearTimeout(timer); video.removeEventListener(event, done); video.removeEventListener('error', failed); };
+      const done = () => { clean(); resolve(); };
+      const failed = () => { clean(); reject(new Error('This browser could not read the video. Try an MP4 or MOV file supported by your phone.')); };
+      const timer = setTimeout(() => { clean(); reject(new Error('Video reading took too long. Try a shorter video.')); }, timeout);
+      video.addEventListener(event, done, { once: true }); video.addEventListener('error', failed, { once: true });
+    });
+  }
+
+  function chooseVideo() {
+    const setup = readSetup(); if (!setup) return;
+    const input = $('#scanVideoFile');
+    input.onchange = () => { const file = input.files && input.files[0]; if (file) importVideo(file, setup); input.value = ''; };
+    input.click();
+  }
+
+  async function importVideo(file, setup) {
+    const token = ++videoImportToken;
+    const video = document.createElement('video'), url = URL.createObjectURL(file);
+    video.muted = true; video.playsInline = true; video.preload = 'auto';
+    video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(video);
+    const canvas = document.createElement('canvas'), tiny = document.createElement('canvas');
+    tiny.width = tiny.height = 96;
+    const small = tiny.getContext('2d', { willReadFrequently: true }), ctx = canvas.getContext('2d', { alpha: false });
+    const check = () => { if (token !== videoImportToken) throw new Error('Video import cancelled.'); };
+    host().innerHTML = `<section class="scanScreen"><header class="scanHead"><button type="button" class="scanBack" data-scan-action="cancel-video" aria-label="Cancel import">×</button><span>IMPORT VIDEO</span></header><div class="scanReviewBody"><p class="scanKicker">ON THIS DEVICE</p><h1>Selecting<br><em>camera views.</em></h1><p class="scanLead" id="scanVideoProgress" role="status">Reading video…</p><div class="scanProgressTrack"><i id="scanVideoFill" style="width:0%"></i></div><button type="button" class="scanSecondary full" data-scan-action="cancel-video">Cancel import</button></div></section>`;
+    try {
+      const loaded = videoEvent(video, 'loadedmetadata'); video.src = url; await loaded; check();
+      if (!Number.isFinite(video.duration) || video.duration < 2 || video.duration > 180 || !video.videoWidth) throw new Error('Choose a video between 2 seconds and 3 minutes long.');
+      if (!small || !ctx) throw new Error('This browser cannot extract video frames.');
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+      const frames = []; let previous = null;
+      // Sample twice in each time interval, favoring sharp views with some change.
+      for (let i = 0; i < maximum; i++) {
+        let best = null;
+        for (const fraction of [0.25, 0.75]) {
+          check();
+          const target = Math.min(video.duration - 0.01, (i + fraction) * video.duration / maximum);
+          const sought = videoEvent(video, 'seeked'); video.currentTime = target; await sought; check();
+          small.drawImage(video, 0, 0, 96, 96);
+          const rgba = small.getImageData(0, 0, 96, 96).data, gray = new Float32Array(96 * 96);
+          for (let j = 0; j < gray.length; j++) gray[j] = (rgba[4*j] + 2*rgba[4*j+1] + rgba[4*j+2]) / 4;
+          let sharp = 0, change = 0;
+          for (let y = 1; y < 95; y++) for (let x = 1; x < 95; x++) {
+            const j = y * 96 + x; sharp += Math.abs(4*gray[j] - gray[j-1] - gray[j+1] - gray[j-96] - gray[j+96]);
+            if (previous) change += Math.abs(gray[j] - previous[j]);
+          }
+          const score = sharp / 8836 + Math.min(12, change / 8836) * 0.25;
+          if (!best || score > best.score) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            best = { score, gray, dataUrl: canvas.toDataURL('image/jpeg', 0.78) };
+          }
+        }
+        previous = best.gray;
+        frames.push({ index: i + 1, phase: phases[Math.min(2, Math.floor(i * 3 / maximum))].id, dataUrl: best.dataUrl, captured: Date.now() });
+        if ($('#scanVideoProgress')) $('#scanVideoProgress').textContent = `Selecting view ${i + 1} of ${maximum}…`;
+        if ($('#scanVideoFill')) $('#scanVideoFill').style.width = `${(i + 1) / maximum * 100}%`;
+      }
+      check();
+      session = { id: 'scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: setup.name, created: Date.now(), updated: Date.now(), status: 'ready', scaleMm: setup.mm, scaleUnit: setup.unit, scaleValue: setup.value, scaleSpan: setup.span, frames, phaseCounts: phases.map(p => frames.filter(f => f.phase === p.id).length), jobId: null, result: null };
+      await CAD.store.scanSave(session); check(); renderReview();
+    } catch (e) {
+      if (token === videoImportToken) renderSetup(e.message || 'Could not extract video frames.');
+    } finally {
+      video.removeAttribute('src'); video.load(); video.remove(); URL.revokeObjectURL(url);
     }
   }
 
@@ -507,7 +585,7 @@
   };
 
   Scan.listHtml = function () {
-    return CAD.store.scanList().then(items => `<div class="mobileScanActions"><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button><button type="button" class="mobileListAction secondary" data-scan-action="import">Import 3D mesh</button><button type="button" class="mobileListAction secondary" data-scan-action="restore">Restore scan ZIP</button></div>${!items.length
+    return CAD.store.scanList().then(items => `<div class="mobileScanActions"><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button><button type="button" class="mobileListAction secondary" data-scan-action="video">Import walk-around video</button><button type="button" class="mobileListAction secondary" data-scan-action="import">Import 3D mesh</button><button type="button" class="mobileListAction secondary" data-scan-action="restore">Restore scan ZIP</button></div>${!items.length
       ? `<div class="mobileListEmpty"><div class="mobileEmptyIcon">▱</div><b>No scans yet</b><p>Capture an object here or import an existing OBJ, PLY, or GLB mesh for scaled review.</p></div>`
       : `<div class="mobileScanList">${items.map(s => `<div class="mobileScanRow"><button type="button" class="mobileScanCard" data-open-scan="${safe(s.id)}"><span class="mobileScanThumb">${s.frames && s.frames[0] ? `<img src="${s.frames[0].dataUrl}" alt="">` : '◌'}</span><span class="mobileScanCopy"><b>${safe(s.name)}</b><small>${s.source === 'mesh-import' ? `${safe(s.meshInfo && s.meshInfo.fileName || '3D mesh')} · scaled review` : `${(s.frames || []).length} views · ${safe(s.status || 'saved')}`}</small></span><span class="mobileArrow">→</span></button><button type="button" class="mobileScanDelete" data-delete-scan="${safe(s.id)}" aria-label="Delete ${safe(s.name)}">×</button></div>`).join('')}</div>`}`);
   };
@@ -517,6 +595,8 @@
     document.addEventListener('click', async e => {
       const newScan = e.target.closest('[data-scan-action="new"]');
       if (newScan && !host().contains(newScan)) Scan.open();
+      const video = e.target.closest('[data-scan-action="video"]');
+      if (video && !host().contains(video)) Scan.open();
       const importMesh = e.target.closest('[data-scan-action="import"]');
       if (importMesh && !host().contains(importMesh)) { pendingMesh = null; chooseMeshFile(); }
       const restore = e.target.closest('[data-scan-action="restore"]');
@@ -535,6 +615,8 @@
       const action = e.target.closest('[data-scan-action]')?.dataset.scanAction;
       if (action === 'close') close();
       else if (action === 'camera') await startCamera();
+      else if (action === 'choose-video') chooseVideo();
+      else if (action === 'cancel-video') { videoImportToken++; renderSetup(); }
       else if (action === 'undo') await undoFrame();
       else if (action === 'auto-toggle') { if (autoCaptureTimer) stopAutoCapture(); else startAutoCapture(); updateCaptureUI(); }
       else if (action === 'next-pass' && phase < phases.length - 1 && session.phaseCounts[phase] >= 6) { phase++; updateCaptureUI(); }
