@@ -223,6 +223,50 @@
     } catch (err) { alert('Could not save the photo archive on this device. ' + (err.message || '')); }
   }
 
+  function restorePhotos() {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = '.zip,application/zip';
+    input.onchange = async () => {
+      const file = input.files && input.files[0]; if (!file) return;
+      try {
+        if (file.size > 64 * 1024 * 1024) throw new Error('This archive is too large.');
+        const buffer = await file.arrayBuffer(), view = new DataView(buffer), bytes = new Uint8Array(buffer);
+        const decoder = new TextDecoder(); let offset = 0, meta = null; const images = [];
+        // Read the uncompressed ZIP files created by Save photos to Files.
+        while (offset + 30 <= bytes.length && view.getUint32(offset, true) === 0x04034b50) {
+          const flags = view.getUint16(offset + 6, true), method = view.getUint16(offset + 8, true);
+          const size = view.getUint32(offset + 18, true), nameLength = view.getUint16(offset + 26, true);
+          const extraLength = view.getUint16(offset + 28, true), start = offset + 30 + nameLength + extraLength;
+          if ((flags & 9) || method !== 0 || start + size > bytes.length) throw new Error('Use the ZIP exported by this app.');
+          const name = decoder.decode(bytes.slice(offset + 30, offset + 30 + nameLength));
+          const data = bytes.slice(start, start + size);
+          if (name === 'scan.json') meta = JSON.parse(decoder.decode(data));
+          else if (/^frame_\d{4}\.jpg$/.test(name)) images.push({ name, data });
+          offset = start + size;
+        }
+        if (!meta || images.length < minimum || images.length > 48 || !Number.isFinite(meta.scale_mm) ||
+            meta.scale_mm < 25 || meta.scale_mm > 12000 || !['longest', 'middle', 'shortest'].includes(meta.scale_span)) {
+          throw new Error('This archive does not contain a valid saved scan.');
+        }
+        images.sort((a, b) => a.name.localeCompare(b.name));
+        const frames = await Promise.all(images.map((image, i) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({ index: i + 1, phase: phases.some(p => p.id === (meta.phases || [])[i]) ? meta.phases[i] : phases[Math.min(2, Math.floor(i * 3 / images.length))].id, dataUrl: reader.result });
+          reader.onerror = reject; reader.readAsDataURL(new Blob([image.data], { type: 'image/jpeg' }));
+        })));
+        const restored = {
+          id: 'scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+          name: String(meta.name || 'Restored scan').slice(0, 60), created: Date.now(), updated: Date.now(),
+          status: 'ready', scaleMm: meta.scale_mm, scaleValue: meta.scale_mm, scaleUnit: 'mm',
+          scaleSpan: meta.scale_span, frames, phaseCounts: phases.map(p => frames.filter(f => f.phase === p.id).length),
+          jobId: null, result: null
+        };
+        await CAD.store.scanSave(restored); await Scan.openSaved(restored.id);
+      } catch (error) { alert(error.message || 'Could not restore this scan archive.'); }
+    };
+    input.click();
+  }
+
   function renderProcessing(text = 'Preparing scan job…', progress = 0) {
     host().innerHTML = `<section class="scanScreen scanProcessing"><header class="scanHead"><span></span><span>BUILDING YOUR SCAN</span><span></span></header><div class="scanProcessingBody"><div class="scanSpinner"></div><p class="scanKicker">${session.frames.length} VIEWS UPLOADED</p><h1>${safe(text)}</h1><p class="scanLead">This runs on the scan worker. You can leave this view open while the camera frames are aligned and cleaned up.</p><div class="scanProgressTrack large"><i style="width:${Math.round(progress * 100)}%"></i></div><span class="scanProgressText">${Math.round(progress * 100)}%</span><button type="button" class="scanSecondary full" data-scan-action="background">Keep scan and return home</button></div></section>`;
   }
@@ -461,7 +505,7 @@
   };
 
   Scan.listHtml = function () {
-    return CAD.store.scanList().then(items => `<div class="mobileScanActions"><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button><button type="button" class="mobileListAction secondary" data-scan-action="import">Import 3D mesh</button></div>${!items.length
+    return CAD.store.scanList().then(items => `<div class="mobileScanActions"><button type="button" class="mobileListAction" data-scan-action="new">Start guided capture</button><button type="button" class="mobileListAction secondary" data-scan-action="import">Import 3D mesh</button><button type="button" class="mobileListAction secondary" data-scan-action="restore">Restore scan ZIP</button></div>${!items.length
       ? `<div class="mobileListEmpty"><div class="mobileEmptyIcon">▱</div><b>No scans yet</b><p>Capture an object here or import an existing OBJ, PLY, or GLB mesh for scaled review.</p></div>`
       : `<div class="mobileScanList">${items.map(s => `<div class="mobileScanRow"><button type="button" class="mobileScanCard" data-open-scan="${safe(s.id)}"><span class="mobileScanThumb">${s.frames && s.frames[0] ? `<img src="${s.frames[0].dataUrl}" alt="">` : '◌'}</span><span class="mobileScanCopy"><b>${safe(s.name)}</b><small>${s.source === 'mesh-import' ? `${safe(s.meshInfo && s.meshInfo.fileName || '3D mesh')} · scaled review` : `${(s.frames || []).length} views · ${safe(s.status || 'saved')}`}</small></span><span class="mobileArrow">→</span></button><button type="button" class="mobileScanDelete" data-delete-scan="${safe(s.id)}" aria-label="Delete ${safe(s.name)}">×</button></div>`).join('')}</div>`}`);
   };
@@ -473,6 +517,8 @@
       if (newScan && !host().contains(newScan)) Scan.open();
       const importMesh = e.target.closest('[data-scan-action="import"]');
       if (importMesh && !host().contains(importMesh)) { pendingMesh = null; chooseMeshFile(); }
+      const restore = e.target.closest('[data-scan-action="restore"]');
+      if (restore && !host().contains(restore)) restorePhotos();
       const open = e.target.closest('[data-open-scan]');
       if (open) await Scan.openSaved(open.dataset.openScan);
       const del = e.target.closest('[data-delete-scan]');
